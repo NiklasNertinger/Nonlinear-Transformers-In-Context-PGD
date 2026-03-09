@@ -25,8 +25,7 @@ if __name__ == "__main__":
     num_steps = 3000
     metric_interval = 25
     val_batch_size = 2000
-    compare_mode = "manual"     # "manual" baseline (PGD)
-    noise_variance = 0.1        # noise variance for data generation
+    noise_variance = 0.0        # noise variance for data generation
     line_search_min = 0.001
     line_search_max = 2.0
     line_search_steps = 100
@@ -53,10 +52,10 @@ if __name__ == "__main__":
         return None
     def non_isotropic(d):
         return get_eigenvalues_for_condition(d, cond=10.0)
-    data_modes = [
-        ("iso", isotropic),
-        ("noniso", non_isotropic)
-    ]
+    # data_modes = [
+    #     ("iso", isotropic),
+    #     ("noniso", non_isotropic)  # Commented out for now
+    # ]
 
     total_runs = 0
     # Loop over all combinations.
@@ -64,7 +63,7 @@ if __name__ == "__main__":
         for N in N_values:
             for d in d_values:
                 for (model_label, activation_choice, leaky_alpha) in model_variants:
-                    for (data_label, data_func) in data_modes:
+                    for (data_label, data_func) in [("iso", isotropic)]: # Force isotropic
                         total_runs += 1
                         print(f"\n=== Configuration #{total_runs} ===")
                         print(f"B={B}, N={N}, d={d}, Model={model_label}, Data={data_label}")
@@ -82,7 +81,6 @@ if __name__ == "__main__":
                             metric_interval=metric_interval,
                             val_batch_size=val_batch_size,
                             device=device,
-                            compare_mode=compare_mode,
                             activation_choice=activation_choice,
                             leaky_alpha=leaky_alpha,
                             eigenvalues_list=eigenvals,

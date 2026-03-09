@@ -1,0 +1,51 @@
+# Virtual environment
+venv/
+.venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+*.egg-info/
+.eggs/
+dist/
+build/
+
+# Weights & Biases (local run data)
+wandb/
+
+# Generated outputs (long paths can exceed Windows limits; regenerate on other machine)
+results/
+plots/
+heatmaps/
+
+# Large files
+Dissertation.zip
+*.zip
+
+# Environment & secrets
+.env
+.env.local
+*.pem
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Dissertation drafts (uncomment the lines below to exclude from the repo)
+# diss.txt
+# diss_new.txt
+# ref.txt
+# ref_new.txt

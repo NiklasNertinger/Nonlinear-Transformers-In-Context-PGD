@@ -1,0 +1,1959 @@
+\documentclass[12pt]{ociamthesis} 
+%\documentclass[12pt,beltcrest]{ociamthesis} % use old belt crest logo
+%\documentclass[12pt,shieldcrest]{ociamthesis} % use older shield crest logo
+
+\usepackage{amsmath, amssymb, amsthm, graphicx, hyperref, enumitem, tikz, mathtools, physics, xcolor, bm, fancyhdr}
+\usepackage[a4paper, textwidth=15cm, textheight=22.5cm]{geometry}
+\usepackage{units}
+\usepackage[
+    backend=biber,
+    style=numeric,
+    sorting=none,      
+    natbib=true,
+    maxbibnames=5,
+    minbibnames=1,
+    maxcitenames=1,
+    mincitenames=1,
+    giveninits=true,
+    doi=false,
+    isbn=false,
+    url=false,
+    eprint=true
+]{biblatex}
+\addbibresource{references.bib}
+\usepackage{subcaption}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}  
+\usetikzlibrary{fillbetween}
+
+\usepackage{tabularx}
+\usepackage{booktabs}
+\usepackage{array}  
+\newcolumntype{Y}{>{\raggedright\arraybackslash}X}
+
+
+\pgfplotscreateplotcyclelist{my colors}{
+  blue,
+  red,
+green!60!black,
+orange,
+purple,
+yellow!90!black,
+cyan,
+brown,
+lime!70!black,
+teal
+}
+
+
+\newtheorem{theorem}{Theorem}[chapter]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{corollary}[theorem]{Corollary}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{assumption}[theorem]{Assumption}
+
+
+\theoremstyle{definition}
+\newtheorem{remark}[theorem]{Remark}
+\newtheorem{definition}[theorem]{Definition}
+\newtheorem{example}[theorem]{Example}
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Prob}{\mathbb{P}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\TF}{\operatorname{TF}}
+\newcommand{\ALU}{\operatorname{ALU}}
+\newcommand{\ALUfam}{\operatorname{ALU}}
+\newcommand{\ReLU}{\operatorname{ReLU}}
+\newcommand{\Trace}{\operatorname{Tr}}
+\newcommand{\diag}{\operatorname{diag}}
+\newcommand{\Attn}{\operatorname{Attn}}
+\newcommand{\ALUab}{\operatorname{ALU}_\alpha^\beta}
+\newcommand{\sym}{\textup{sym}}
+\newcommand{\low}{\textup{low}}
+\newcommand{\Q}{\mathcal{Q}}
+\newcommand{\Qd}{\mathcal{Q}_{d\times d}}
+\newcommand{\Qds}{\mathcal{Q}_{d\times d}^\textup{sym}}
+\usepackage{bm}
+\newcommand{\tb}[1]{\bm{#1}}
+\newcommand{\softmax}{\operatorname{softmax}}
+\newcommand{\Lo}{\mathcal{L}}
+\newcommand{\GDq}{\mathcal{L}_{\text{q}}^*\text{-}\!\operatorname{GD}}
+\newcommand{\GDs}{\operatorname{Std}^*\!\!\text{-}\!\operatorname{GD}}
+
+
+
+\setlist[enumerate]{topsep=4pt, itemsep=2pt, parsep=0pt}
+\setlist[itemize]{left=\parindent, topsep=4pt, itemsep=2pt, parsep=0pt}
+
+
+
+\title{ALU-Attention Transformers: In-Context Learning as Gradient Descent on Weighted MSE}   %note \\[1ex] is a line break in the title
+
+\author{1090354}  
+
+%\renewcommand{\submittedtext}{change the default text here if needed}
+\degree{Master of Science}     %the degree
+\degreedate{Trinity 2025}         %the degree date
+
+%end the preamble and start the document
+\begin{document}
+
+%this baselineskip gives sufficient line spacing for an examiner to easily
+%markup the thesis with comments
+\baselineskip=16pt plus1pt %This was at 18pt plus1pt
+%\linespread{1.5}
+
+%set the number of sectioning levels that get number and appear in the contents
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{3}
+
+
+\maketitle                  % create a title page fr
+
+\begin{romanpages}          % start roman page numbering
+\tableofcontents               % generate and include a list of figures
+\end{romanpages}            % end roman page numbering
+
+
+\begin{abstract}
+The mechanisms enabling in-context learning (ICL) -- the ability to learn from input prompt data without updating model parameters -- particularly with non-linear attention, remain partially understood. This work investigates this phenomenon by introducing and analysing the Asymmetric Linear Unit ($\ALUfam$) activation family within the attention core. We theoretically establish that $\ALUfam$-Transformer's forward-pass can emulate iterative gradient descent (GD) on a novel query-adaptive Weighted Mean Squared Error (WMSE) loss, where ALU parameters govern example reweighting. Critically, we prove that the population loss minimiser for a 1-layer $\ALUfam$-Transformer, under a necessary symmetry constraint, learns to implement one step of this WMSE-GD, formally extending and rectifying prior analyses of ReLU-like attention. These theoretical claims are supported by empirical validations, and this linkage of non-linear ICL to adaptive statistical objectives like Weighted Least Squares offers a refined mechanistic understanding of how Transformers achieve sophisticated context-dependent learning.
+\end{abstract}
+
+
+\chapter{Introduction}
+
+Large Transformer models \citep{vaswani2017attention} have revealed a remarkable phenomenon: in-context learning (ICL). Prominently showcased by systems like GPT-3 \citep{Brown2020LanguageModelsFewShot}, ICL allows models to learn new tasks from few examples within their input prompt, adapting entirely at inference time without parameter modification. This capacity for task-agnostic few-shot adaptation, where models appear to derive learning strategies from immediate context, aligns with \emph{meta-learning} principles (`learning to learn') \citep{andrychowicz_learning_2016, Finn2017ModelAgnosticMetaLearning}.
+
+The implications of ICL are profound, suggesting a shift in how models might acquire and apply knowledge \citep{Garg2022WhatCanTransformers}. Yet, despite its growing empirical success across diverse applications \citep{kunde2023transformersprovablyoptimalincontext, Hollmann2024TabPFN, dipalo2024keypointactiontokensenable}, ICL's underlying mechanisms remain largely an enigma. The central question is how a Transformer's internal computations, particularly its attention layers, produce this sophisticated context-dependent learning. Elucidating these processes is critical for building more robust, interpretable, and capable AI systems.
+This work contributes to this pursuit by theoretically investigating how specific non-linear attention mechanisms enable Transformers to implement principled in-context optimisation strategies.
+
+
+\section{Mechanisms of In-Context Learning}
+\label{sec:mech_interp_icl_main}
+
+
+Several perspectives have been proposed to explain the remarkable phenomenon of ICL in Transformers \citep{dong-etal-2024-survey, collins2024incontext, hahn2023theoryemergentincontextlearning}. % Added Dong et al. survey for general ICL explanation context
+One influential view interprets ICL as \emph{implicit Bayesian inference}, where the model treats the prompt as evidence to infer a posterior over latent variables or concepts \citep{xie2022explanationincontextlearningimplicit, Reuter2025FullBayes}. 
+Mechanistic analyses from another angle have highlighted the role of specific circuits, so called \emph{induction heads} that implement pattern completion, as key drivers of ICL \citep{Olsson2022InductionHeads}. Yet other accounts view ICL as a form of rapid function selection, where the prompt is distilled into a \emph{task vector} parameterising a function that is then applied to the query \citep{Hendel2023TaskVectors}.
+
+While these varied perspectives highlight the multifaceted nature of ICL, a particularly prominent and rapidly developing framework interprets ICL not merely as task recognition or pattern matching, but as the execution of an implicit algorithmic process akin to iterative optimisation. This viewpoint forms the primary context for the present work.
+
+
+
+
+
+
+\subsection{ICL as Iterative Optimisation: The Linear Attention Paradigm}
+\label{subsec:icl_gd_linear}
+
+Investigations into the algorithmic underpinnings of ICL frequently leverage simplified, linearised Transformer architectures. This approach is justified by findings suggesting that such models can capture essential features of full-scale Transformer optimisation and learning dynamics \citep{ahn2023linearAllYouNeed}, providing a tractable testbed for mechanistic inquiry.
+Initial theoretical work within this paradigm established the \emph{expressive capacity} of linear attention Transformers: \citet{Akyurek2023WhatLearningAlgorithm} demonstrated through construction that, with appropriately configured weights, these models \emph{can} mechanically replicate classical learning algorithms, including steps of gradient descent (GD) and ridge regression, for in-context linear regression tasks.
+
+Building upon this expressivity, subsequent research crucially demonstrated that Transformers also \emph{learn} to implement such optimisation processes when trained to minimise standard prediction losses. \citet{vonOswald2023TransformersLearnInContext} provided foundational empirical evidence and constructive proofs that linear self-attention Transformers, trained on isotropic Gaussian data, learn to emulate a single step of GD on a Mean Squared Error (MSE) loss, with multi-layer extensions learning a curvature-corrected variant (GD++). This ICL-as-GD correspondence was then rigorously formalized through population loss minimiser analyses. \citet{Ahn2023aTransformersLearnImplement} and \citet{Mahankali2024OneStepGradient} independently proved that the global minimiser for a one-layer linear self-attention Transformer indeed implements one step of GD on the MSE objective for isotropic data, and critically, one step of \emph{preconditioned} gradient descent (PGD) when data covariance is non-isotropic. This showed an adaptive learning capability where the implicit preconditioner reflects input data statistics.
+
+Further studies solidified and extended these findings. \citet{Ahn2023aTransformersLearnImplement} also showed that critical points in trained multi-layer sparse linear Transformers correspond to multiple PGD steps. The learnability of these GD-like mechanisms was additionally confirmed by \citet{Zhang2024TrainedTransformersLearn}, who established convergence of gradient flow training dynamics to these optimal GD-implementing solutions for single-layer models.  Moreover, \citet{Vladymyrov2024LinearTransformersVersatile} showed that deep linear Transformers can learn sophisticated PGD variants that adapt even to noisy data, sometimes outperforming classical baselines. Collectively, these studies established a robust link between ICL in linear Transformers and principled gradient-based optimisation on MSE objectives.
+
+
+
+
+
+\subsection{The Role of Non-Linearity in ICL as Optimisation}
+\label{subsec:icl_gd_nonlinear}
+
+
+While the foundational ICL-as-optimisation results were established for linear attention, subsequent research has demonstrated that incorporating non-linear activations, particularly Softmax and ReLU within attention -- typically while also adding MLP blocks interlaced with attention layers -- enables Transformers to implement a much richer class of in-context algorithms and tackle more complex task structures \citep{Guo2024BeyondSimple, collins2024incontext}.
+A significant line of work shows that such non-linear Transformers can execute more sophisticated optimisation procedures than first-order GD. For instance, \citet{Cheng2024FunctionalGD} proved that architectures with general non-linear attention can perform \emph{functional gradient descent} (FGD) in a Reproducing Kernel Hilbert Space (RKHS), where the learned function class is intrinsically linked to the choice of activation. Concurrently, \citet{Fu2023SecondOrderICL} found that deep Transformers with softmax attention can approximate \emph{second-order optimisation algorithms} like iterative Newton's method, potentially explaining their rapid convergence on ill-conditioned problems.
+
+Beyond emulating specific optimisation algorithms for regression, non-linear attention mechanisms also appear to facilitate more general learning capabilities. Work by \citet{Guo2024BeyondSimple} % and \citet{RenLiu2024RepresentationICL}
+suggests that non-linear attention allows Transformers to modularly separate the learning of data representations in lower layers from in-context prediction using these representations in upper layers, connecting ICL to kernel methods. Furthermore, there is growing evidence for flexible meta-optimisation in context. \citet{Bai2023StatisticiansICL_b2e63e36} demonstrated that Transformers with ReLU attention can learn to adaptively select among various in-context algorithms, including different regularisation strategies. This theme of emergent, adaptive optimisation is echoed by studies like \citet{vonOswald2023MesaOptimization},
+which propose that Transformers trained on general sequence prediction tasks develop internal `mesa-optimisation' processes.
+
+
+{
+\renewcommand{\arraystretch}{1.1}
+\begin{table}[h]
+    \centering
+    \scriptsize
+    \caption{Comparative summary of principal works related to this paper, investigating ICL in Transformers as an algorithmic process. Abbreviations: Expr = expressivity; Min = minimiser; Emp = empirical.}
+    \label{tab:related_works_comparison_full}
+    \resizebox{\textwidth}{!}{% Ensures table fits within text width, adjust if not needed
+    \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{0.85cm}|>{\raggedright\arraybackslash}p{1.6cm}|Y|Y|>{\raggedright\arraybackslash}p{2.4cm}|>{\raggedright\arraybackslash}p{1.6cm}}
+        \toprule
+        \textbf{Work} & \textbf{Activation} & \textbf{Data Setting} & \textbf{Architecture} & \textbf{ICL Mechanism} & \textbf{Analysis Focus} \\
+        \midrule
+
+        \citep{vonOswald2023TransformersLearnInContext}
+        & Linear
+        & LinReg, $I_d$ cov.
+        & Attn only, $L$ layers
+        & GD, GD++
+        & Expr, Min, Emp
+        \\ \hline
+        
+        % Ahn2023 (Preconditioned GD)
+        \citep{Ahn2023aTransformersLearnImplement}
+        & Linear
+        & LinReg, $\Sigma$ cov.
+        & Attn only, $L$ layers
+        & PGD, GD++
+        & Expr, Min, Emp
+        \\ \hline
+
+
+        % Mahankali2023 (One Step GD)
+        \citep{Mahankali2024OneStepGradient} % Assuming 2024 if it's the final version
+        & Linear
+        & LinReg, $\Sigma$ cov.,\newline noisy
+        & Attn only, 1 layer
+        & PGD
+        & Min
+        \\ \hline 
+        
+        % Oswald2024MesaOpt (Uncovering Mesa)
+        \citep{vonOswald2023MesaOptimization}
+        & Linear, Softmax, Mesa
+        & Dyn. Sys.,\newline full/part. obs., \newline non-linear
+        & Attn+MLP interlaced, $L$ layers
+        & Mesa-GD, LSQ
+        & Expr, Min, Emp
+        \\ \hline
+
+        % Fu2023SecondOrderICL
+        \citep{Fu2023SecondOrderICL}
+        & Softmax, ReLU
+        & LinReg, $I_d$ cov.
+        & Attn+MLP interlaced, multi-head, $L$ layers
+        & Newton's method
+        & Expr, Min (ReLU), Emp (Softmax)
+        \\ \hline
+
+        % Cheng2024 (Functional GD)
+        \citep{Cheng2024FunctionalGD}
+        & Linear, ReLU, Softmax, Exponential
+        & K-Gauss. Process, \newline$\Sigma$ cov., non-linear
+        & Attn only, $L$ layers
+        & Functional GD (RKHS)
+        & Expr, Min, Emp
+        \\ \hline
+
+        % Bai2023 (Statisticians)
+        \citep{Bai2023StatisticiansICL_b2e63e36} % Assuming 2023b for clarity if there's another Bai 2023
+        & ReLU
+        & LinReg, Lasso, NN, \newline $\Sigma$ cov., mixed tasks
+        & Attn+MLP interlaced, $L$ layers, multi-head
+        & GD, Ridge, Lasso, convex min, \newline alg. selection
+        & Expr, Min, Emp
+        \\ \hline
+
+        \textbf{Our}\newline \textbf{work}
+        & ALU (piecewise linear)
+        & LinReg, $I_d$ cov.
+        & Attn only, 1/$L$ layers
+        & GD (WMSE)
+        & Expr, Min, Emp
+        \\
+
+        \bottomrule
+    \end{tabularx}%
+    }
+\end{table}
+}
+
+
+To crystallise this landscape and precisely situate the contributions of this thesis, Table~\ref{tab:related_works_comparison_full} summarises key architectural characteristics, identified ICL mechanisms, and analytical approaches of these pivotal studies alongside our own. 
+As the table and preceding review illustrate, while the ICL-as-optimisation framework has yielded significant insights -- particularly linking linear attention to (P)GD on MSE \citep{Ahn2023aTransformersLearnImplement, vonOswald2023TransformersLearnInContext} and common non-linearities like softmax or ReLU to more complex procedures such as functional GD or second-order methods \citep{Cheng2024FunctionalGD, Fu2023SecondOrderICL, Bai2023StatisticiansICL_b2e63e36} -- a detailed mechanistic understanding for elementwise non-linear activations operating \emph{directly within the attention core} remains less developed. 
+Indeed, despite the demonstrated practical utility of activations like ReLU in Transformer attention \citep{Wortsman2023ReplacingSoftmaxReLU}, much existing theoretical ICL-as-optimisation research either circumvents these by focusing on linear/softmax attention or incorporates them within broader architectural contexts (e.g., with interlaced MLP blocks \citep{Bai2023StatisticiansICL_b2e63e36, Fu2023SecondOrderICL}), rather than analysing their direct algorithmic consequence in simpler attention-only setups from a population loss minimisation perspective. 
+Moreover, while initial theoretical results for ReLU attention within this framework were proposed \citep{Ahn2023aTransformersLearnImplement}, a re-examination of their underlying derivations indicates the need for a revised analysis to accurately capture its algorithmic role. This leaves open crucial questions regarding how elementwise non-linear activations within attention specifically shape the learned in-context optimisation algorithm and its effective objective.
+
+
+
+
+
+
+
+\section{Main Contributions}
+\label{sec:main_contributions}
+
+This work directly addresses these questions by investigating the role of structured, piecewise-linear activations in shaping ICL algorithms. We introduce and analyse a general class termed the Asymmetric Linear Unit ($\ALUfam$), yielding the following primary contributions:
+
+\begin{itemize}
+    \item We formally establish that $L$-layer $\ALUab$-Transformers possess the \emph{expressive capacity} to realise $L$ iterations of GD on a \emph{query-adaptive Weighted MSE (WMSE) loss}, with the $\ALUab$ parameters governing adaptive weighting of training examples (Section~\ref{sec:iterative_updates_alu}).
+    \item We characterise the population loss minimiser for a 1-layer $\ALUab$-Transformer, proving that under a necessary symmetry constraint, optimal parameters configure it to \emph{learn} one step of this WMSE-GD. This analysis rectifies a technical issue in prior ReLU attention proofs (Section~\ref{sec:lossMminimser}).
+    \item We formally justify the $\ALUfam$ focus by showing it is the most general class of functions our minimiser characterisation admits that also meet standard requirements for activation functions (Section~\ref{subsec:why-alu}).
+    \item We empirically validate our framework, demonstrating that trained $\ALUab$-Transformers converge to configurations consistent with the proposed WMSE-GD mechanism and can learn algorithmic refinements outperforming simple $L$-step GD (Chapter~\ref{ch:experiments}).
+\end{itemize}
+Collectively, these contributions offer a novel mechanistic explanation for how structured non-linearities within the attention core extend the ICL-as-optimisation framework, linking emergent ICL to adaptive statistical objectives like Weighted Least Squares.
+
+
+
+\chapter{Theoretical Foundations}
+\label{ch:foundations}
+
+This chapter details the formal framework underpinning our theoretical analysis. We define the Transformer architecture and the in-context learning (ICL) setup for linear regression, thereby establishing the groundwork to connect Transformer computations to gradient-based optimisation.
+Throughout, vectors are lowercase bold (e.g., $\tb{x}$) and matrices uppercase (e.g., $A$). For a matrix $M$, $[M]_{i,:}$ denotes its $i$-th row, $[M]_{:,j}$ its $j$-th column, and $[M]_{a:b, c:d}$ a submatrix. 
+
+
+\section{In-Context Learning Setup for Linear Regression}
+\label{sec:icl_setup}
+
+Building upon \citet{vonOswald2023TransformersLearnInContext, Ahn2023aTransformersLearnImplement}, we investigate ICL for linear regression using a \emph{tokenised data} prompt. This prompt contains $n$ example tokens $(\tb{x}^{(i)}, y^{(i)})$ where $y^{(i)} = \tb{w}^{*\top} \tb{x}^{(i)}$ with a ground-truth weight vector $\tb{w}^* \in \R^d$, $\tb{x}^{(i)} \in \R^d$ and a query covariate $\tb{x}^{(n+1)}$. The Transformer's goal is to predict $y_\textup{true}^{(n+1)} = \tb{w}^{*\top} \tb{x}^{(n+1)}$ when presented with the following prompt matrix.
+
+
+
+
+
+
+\begin{definition}[Prompt Matrix]\label{def:prompt_matrix}
+Given $n$ example covariates $\tb{x}^{(1)}, \dots, \tb{x}^{(n)} \in \R^d$, a query covariate $\tb{x}^{(n+1)} \in \R^d$, and a ground-truth weight vector $\tb{w}^* \in \R^d$, let the corresponding example targets be $y^{(i)} = \tb{w}^{*\top} \tb{x}^{(i)}$ for $i=1, \dots, n$. We define the \emph{covariate matrix} $X_0 \in \R^{d \times (n+1)}$ and the \emph{target row} $Y_0 \in \R^{1 \times (n+1)}$ as:
+\begin{align*}
+    X_0 &\coloneqq \begin{pmatrix} \tb{x}^{(1)} & \cdots & \tb{x}^{(n)} & \tb{x}^{(n+1)} \end{pmatrix}, \\
+    Y_0 &\coloneqq \begin{pmatrix} y^{(1)} & \cdots & y^{(n)} & 0 \end{pmatrix}.
+\end{align*}
+The \emph{prompt matrix} $Z_0 \in \R^{(d+1) \times (n+1)}$ is then formed as
+\begin{align*}
+    Z_0 &\coloneqq \begin{pmatrix} X_0 \\ Y_0 \end{pmatrix}=\begin{pmatrix}\tb{z}^{(1)}& \cdots& \tb{z}^{(n)}& \tb{z}^{(n+1)}\end{pmatrix},
+\end{align*}
+The zero in $Y_0$'s final entry denotes the query's initially unknown target.
+\end{definition}
+
+The initial $Y_0$ is termed the \emph{target row}; as it evolves through the Transformer layers to $Y_\ell$ (see Definition~\ref{def:L_layer_transformer_and_prediction}), we often refer to it as \emph{response row}.
+
+
+
+For the theoretical analysis of the population loss minimiser, we adopt the standard isotropic Gaussian data assumption: covariates and ground-truth weights are drawn i.i.d. from $\N(0,I_d).$
+
+
+
+\section{Transformer Architecture and Prediction}
+\label{sec:transformer_architecture}
+
+We analyse a simplified multi-layer Transformer architecture, focusing on core attention mechanisms. This approach aligns with related theoretical work \citep{Ahn2023aTransformersLearnImplement, vonOswald2023TransformersLearnInContext} and is further motivated by findings that simplified models offering analytical tractability can still capture essential ICL dynamics \citep{ahn2023linearAllYouNeed}. Our attention-only setup thus omits components like layer normalisation, feed-forward networks, and multiple heads, concentrating on the computational properties of a generalised attention mechanism.
+
+Our architecture modifies the standard scaled dot-product attention of \citet{vaswani2017attention}. We adopt a generalised formulation where query ($W_q$) and key ($W_k$) computations are conceptually merged into a single score transformation matrix $Q$ (related to $W_k^\top W_q$), the value projection ($W_v$) corresponds to a matrix $P$, and the softmax non-linearity is replaced by a general element-wise activation $\sigma$ applied to pre-activation scores $Z^\top Q Z$. An explicit causal mask $M$ prevents query label leakage.
+
+
+
+
+\begin{definition}[Attention Block]
+\label{def:sigma_attn_layer}
+Given a prompt matrix $Z \in \R^{(d+1)\times(n+1)}$, a \emph{score transformation matrix} $Q \in \R^{(d+1)\times(d+1)}$, a \emph{value projection matrix} $P \in \R^{(d+1)\times(d+1)}$, an element-wise activation function $\sigma: \R \to \R$, and the causal mask $M\coloneqq \begin{psmallmatrix} I_n & \tb{0} \\ \tb{0}^\top & 0 \end{psmallmatrix} \in \R^{(n+1)\times(n+1)}$, the output of the \emph{$\sigma$-attention block} is:
+\begin{align*}
+    \Attn_{\sigma,P,Q}(Z) \coloneqq P \, Z \, M \, \sigma(Z^\top Q Z).
+\end{align*}
+The activation $\sigma$ is applied element-wise to the matrix of attention scores $Z^\top Q Z$.
+\end{definition}
+
+
+
+An $L$-layer Transformer is constructed by iteratively applying these attention blocks with residual connections.
+
+\begin{definition}[Transformer]
+\label{def:L_layer_transformer_and_prediction}
+An $L$-layer $\sigma$-Transformer $\TF_L^\sigma$, parametrised by layer parameters $\mathcal{P} = \{P_\ell, Q_\ell\}_{\ell=0}^{L-1}$, processes an input prompt matrix $Z_0$ via the recurrence:
+\begin{align}
+    Z_{\ell+1} = Z_\ell + \frac{1}{n} \Attn_{\sigma, P_\ell, Q_\ell}(Z_\ell), \quad \text{for } \ell = 0, \dots, L-1. \label{eq:layer_update}
+\end{align}
+The state $Z_\ell \in \R^{(d+1)\times(n+1)}$ represents the activations after layer $\ell$. 
+The model's prediction for the query $\tb{x}^{(n+1)}$, denoted $\TF_L^\sigma(Z_0)$, is extracted from the final state $Z_L$ as
+\begin{align*}
+    \TF_L^\sigma(Z_0) \coloneqq -[Z_L]_{d+1, n+1}.
+\end{align*}
+\end{definition}
+The negative sign in the prediction follows related work \citep{Ahn2023aTransformersLearnImplement, vonOswald2023TransformersLearnInContext}. We omit explicit parameter dependence in $\TF_L^\sigma(Z_0)$ for brevity when clear or not central to the discussion. Parameters $\mathcal{P}$ are learned by minimising:
+
+\begin{definition}[In-Context Loss]
+\label{def:ic_loss_revised_2}
+The \emph{in-context loss} $f(\mathcal{P})$ for a Transformer with parameters $\mathcal{P}=\{P_\ell, Q_\ell\}_{\ell=0}^{L-1}$ is defined as
+\begin{align*}
+    f(\mathcal{P}) = \E_{\tb{X}_0, \tb{w}^*} \left[ \left( \TF_L^\sigma(Z_0) - y_\textup{true}^{(n+1)} \right)^2 \right],
+\end{align*}
+where $y_\textup{true}^{(n+1)} = \tb{w}^{*\top} \tb{x}^{(n+1)}$. The expectation $\E_{\tb{X}_0, \tb{w}^*}$ is over the data-generating distribution (independent $\tb{x}^{(i)}, \tb{w}^* \sim \N(0, I_d)$ in our standard setting), where $Z_0$ is constructed using $\tb{X}_0$ and $\tb{w}^*$.
+\end{definition}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+\chapter{Gradient-Based In-Context Learning in ALU-Transformers}
+\label{ch:main_results}
+
+While prior work links \emph{linear} Transformer behaviour to gradient-based optimisation \citep{Ahn2023aTransformersLearnImplement, vonOswald2023TransformersLearnInContext, Mahankali2024OneStepGradient, Vladymyrov2024LinearTransformersVersatile}, practical Transformers typically employ non-linear activations, necessitating an extension of this understanding. This chapter aims to bridge this gap by analysing how ICL as iterative optimisation manifests with such non-linearities. We specifically investigate a versatile class of piecewise linear activations: the \emph{Asymmetric Linear Unit} ($\ALUfam$).
+
+\begin{definition}[Asymmetric Linear Unit]
+\label{def:alu_main}
+For given scalar parameters $\alpha, \beta \in \R$, the \emph{Asymmetric Linear Unit} ($\ALUab$) is a function $\sigma: \R \to \R$ defined as:
+For scalars $\alpha, \beta \in \R$, the \emph{Asymmetric Linear Unit} ($\ALUab$) is a function $\sigma: \R \to \R$ defined as:
+\begin{align*}
+    \sigma(t) = \ALUab(t) \coloneqq \begin{cases} \beta t & \text{if } t \ge 0, \\ \alpha t & \text{if } t < 0. \end{cases}
+\end{align*}
+We denote the family of all such functions as $\ALUfam$.
+\end{definition}
+
+
+\begin{remark}
+\label{rem:alu_notes_itemized_concise}
+The $\ALUfam$ family includes as special cases:
+\begin{itemize}
+    \item Rectified Linear Unit ($\ReLU$): for $\alpha = 0, \beta = 1$.
+    \item Identity function (linear attention): for $\alpha = 1, \beta = 1$.
+    \item Leaky ReLU: for $\alpha>0,\beta=1$.
+\end{itemize}
+\end{remark}
+
+
+
+This chapter systematically investigates the ICL-optimisation correspondence for $\ALUab$-Transformers.
+Section~\ref{sec:iterative_updates_alu} first characterises the layer-wise forward-pass dynamics of multi-layer $\ALUab$-Transformers, establishing, under specific parameter constraints, a link to GD optimisation on an effectively reweighted objective shaped by the $\ALUab$ activation.
+Next, Section~\ref{sec:lossMminimser} focuses on a single-layer $\ALUab$-Transformer, characterising its population loss minimisers. This analysis necessitates a parameter space restriction distinct from prior work, thereby addressing an analytical gap concerning non-symmetric score matrices $Q$ \citep{Ahn2023aTransformersLearnImplement}. This section culminates in synthesising these findings, connecting optimal learned parameters to the iterative forward-pass dynamics and its GD interpretation.
+Section~\ref{subsec:why-alu} then theoretically justifies our focus on the $\ALUfam$ family, demonstrating its necessity for our proof techniques.
+The analytical methods in Sections \ref{sec:iterative_updates_alu} and \ref{sec:lossMminimser} build significantly upon \citet{Ahn2023aTransformersLearnImplement}.
+
+
+
+
+\section{The Forward Pass as Iterative Optimisation in ALU-Transformers}
+\label{sec:iterative_updates_alu}
+
+Before analysing 1-layer loss minimisers (Section~\ref{sec:lossMminimser}), we study the iterative behaviour of $L$-layer $\ALUab$-Transformers. Building on characterisations of the linear Transformer's forward pass as gradient descent (GD) \citep{Ahn2023aTransformersLearnImplement, vonOswald2023TransformersLearnInContext}, we examine the layer-wise evolution of query predictions to explore analogous algorithmic interpretations for $\ALUab$-Transformers. 
+For this analysis, we impose a specific sparsity pattern on layer parameters $P_{(\ell)}, Q_{(\ell)}$ (layer-specific quantities are denoted with parenthesised subscripts in this section, e.g., $Z_{(\ell)}$):
+\begin{align}
+    P_{(\ell)} = \begin{pmatrix} 0_{d \times d} & \tb{0} \\ \tb{0} & \gamma_{(\ell)} \end{pmatrix}, \quad
+    Q_{(\ell)} = \begin{pmatrix} a_{(\ell)} I_d & \tb{0} \\ \tb{0} & 0 \end{pmatrix}. \label{eq:sparsity_scalar_A_iterative_sec_intro}
+\end{align}
+Here, $a_{(\ell)},\gamma_{(\ell)} \in \R$ are scalars, and we write $A_{(\ell)}\coloneqq (Q_{(\ell)})_{1:d,1:d}$. This focus on an isotropic $A_{(\ell)}$ is motivated by its optimality for 1-layer models (Section~\ref{sec:lossMminimser}), experimental validation (Chapter~\ref{ch:experiments}), and its clearer analytical link to GD principles compared to general non-diagonal $A_{(\ell)}$.
+
+
+
+\subsection{The Query Prediction Update}
+\label{sec:iterative_prediction_update_scalar}
+
+
+
+
+We analyse the iterative update within an $L$-layer $\ALUab$-Transformer using the sparse parameterisation from \eqref{eq:sparsity_scalar_A_iterative_sec_intro}. Recall $Z_{(\ell)}$ (with response row entries $y_{(\ell)}^{(j)} \coloneqq [Z_{(\ell)}]_{d+1,j}$) evolves via \eqref{eq:layer_update}. % Corrected ref
+
+To connect the forward pass to GD, a technical lemma first characterises the layer-wise query response change, $\Delta y_{(\ell)}^{(n+1)} \coloneqq  y_{(\ell+1)}^{(n+1)} - y_{(\ell)}^{(n+1)}$. This change is a weighted sum over layer-$\ell$ responses, where weights reflect directional alignment between query $\tb{x}_{(0)}^{(n+1)}$ and example $\tb{x}_{(0)}^{(i)}$ covariates, modulated by coefficients $c_i$:
+\begin{align}
+    c_i(a_{(\ell)},\tb{x}^{(i)}_{(0)},\tb{x}_{(0)}^{(n+1)}) \coloneqq \begin{cases} \beta & \text{if } \quad a_{(\ell)}\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)} \ge 0, \\ \alpha & \text{if } \quad a_{(\ell)}\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)} < 0, \end{cases} \label{eq:c_i_definition_iterative}
+\end{align}
+depending on the layer $\ell$ through the sign of $a_{(\ell)}$.
+
+
+
+
+\begin{lemma}[Update of Query Response]
+\label{lem:mechanical_query_response_update_sec}
+For an $L$-layer $\ALUab$-Transformer with sparse parameters $P_{(\ell)}$ and $Q_{(\ell)}$ where $A_{(\ell)} = a_{(\ell)}I_d$ as specified in \eqref{eq:sparsity_scalar_A_iterative_sec_intro}, the change in the query response from layer $\ell$ to $\ell+1$, denoted $\Delta y_{(\ell)}^{(n+1)} = y_{(\ell+1)}^{(n+1)} - y_{(\ell)}^{(n+1)}$, is given by:
+\begin{align}
+    \Delta y_{(\ell)}^{(n+1)} =  \frac{\gamma_{(\ell)}a_{(\ell)}}{n} \sum_{i=1}^{n}  c_i\big(a_{(\ell)}, \tb{x}^{(i)}_{(0)},\tb{x}_{(0)}^{(n+1)}\big)\, (\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)})\,y_{(\ell)}^{(i)},\label{eq:mechanical_pred_change_lemma_iterative_sec}
+\end{align}
+for $\ell=0,\ldots, L-1$, with $c_i$ defined in \eqref{eq:c_i_definition_iterative}.
+\end{lemma}
+
+
+
+
+\begin{proof}
+The proof proceeds in four steps, leveraging the sparsity of $P_{(\ell)}, Q_{(\ell)}$ from \eqref{eq:sparsity_scalar_A_iterative_sec_intro} and $A_{(\ell)}=a_{(\ell)}I_d$.
+
+
+
+\noindent\textbf{Step 1: Covariate invariance.}
+The sparse structure of $P_{(\ell)}$ ensures that the covariate part $X_{(\ell)}$ of $Z_{(\ell)}$ is not updated by the attention mechanism:
+\begin{align*}
+    X_{(\ell+1)} = X_{(\ell)} + \frac{1}{n} \begin{pmatrix}0_{d \times d} & \bm{0}_{d \times 1}\end{pmatrix} Z_{(\ell)} M \sigma(Z_{(\ell)}^\top Q_{(\ell)} Z_{(\ell)}) = X_{(\ell)}.
+\end{align*}
+Thus, $X_{(\ell)} = X_{(0)}$ for all $\ell=0, \dots, L$.
+
+
+\noindent\textbf{Step 2: Response row update.}
+The update for the response row $Y_{(\ell)}$ involves the second row partition of $P_{(\ell)}$:
+\begin{align*}
+    Y_{(\ell+1)} = Y_{(\ell)} + \frac{1}{n} \begin{pmatrix}\bm{0}_{1 \times d} & \gamma_{(\ell)}\end{pmatrix} Z_{(\ell)} M \sigma(Z_{(\ell)}^\top Q_{(\ell)} Z_{(\ell)}).
+\end{align*}
+We note that $\begin{pmatrix}\bm{0}_{1 \times d} & \gamma_{(\ell)}\end{pmatrix} Z_{(\ell)} = \gamma_{(\ell)}Y_{(\ell)}$ and simplify the argument of $\sigma$:
+\begin{align*}
+    Z_{(\ell)}^\top Q_{(\ell)} Z_{(\ell)} = Z_{(\ell)}^\top \begin{pmatrix} A_{(\ell)} & \bm{0} \\ \bm{0}^\top & 0 \end{pmatrix} Z_{(\ell)} = X_{(\ell)}^\top A_{(\ell)} X_{(\ell)} = X_{(0)}^\top A_{(\ell)} X_{(0)}.
+\end{align*}
+Thus, the update rule for the entire response row $Y_{(\ell)}$ is
+\begin{align}
+    Y_{(\ell+1)} = Y_{(\ell)} + \frac{\gamma_{(\ell)}}{n} Y_{(\ell)} M \sigma(X_{(0)}^\top A_{(\ell)} X_{(0)}). \label{eq:Y_update_alu_corrected_formatted}
+\end{align}
+
+
+\noindent\textbf{Step 3: Query response update.}
+With \eqref{eq:Y_update_alu_corrected_formatted}, the query response $y_{(\ell)}^{(n+1)}$ is
+\begin{align*}
+    y_{(\ell+1)}^{(n+1)} = y_{(\ell)}^{(n+1)} + \frac{\gamma_{(\ell)}}{n} \left[ Y_{(\ell)} M \sigma(a_{(\ell)}X_{(0)}^\top X_{(0)}) \right]_{1, n+1}.
+\end{align*}
+As $M=\diag(1,\ldots,1,0)$, the term $Y_{(\ell)} M$ results in the row vector $(y_{(\ell)}^{(1)}, \dots, y_{(\ell)}^{(n)}, 0)$. The $(n+1)$-th column of the matrix $\sigma(a_{(\ell)}X_{(0)}^\top X_{(0)})$ has its $i$-th entry (for $i \le n$) as $\sigma(a_{(\ell)}\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)})$.
+Thus, the query response at layer $\ell+1$ is
+\begin{align}
+    y_{(\ell+1)}^{(n+1)} = y_{(\ell)}^{(n+1)} + \frac{\gamma_{(\ell)}}{n} \sum_{i=1}^{n} y_{(\ell)}^{(i)} \sigma\left(a_{(\ell)}\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)}\right). \label{eq:scalar_query_update_final_form}
+\end{align}
+
+
+\noindent\textbf{Step 4: Applying the $\ALUab$ definition.}
+The change in the query response is
+\begin{align*}
+    \Delta y_{(\ell)}^{(n+1)} = \frac{\gamma_{(\ell)}}{n} \sum_{i=1}^{n} y_{(\ell)}^{(i)} \sigma\left(a_{(\ell)}\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)}\right).
+\end{align*}
+By definition of $c_i(a_{(\ell)}, \tb{x}^{(i)}_{(0)},\tb{x}_{(0)}^{(n+1)})$ in \eqref{eq:c_i_definition_iterative} and the $\ALUab$, it is
+\begin{align*}
+    \sigma\big(a_{(\ell)}\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)}\big) = c_i\big(a_{(\ell)}, \tb{x}^{(i)}_{(0)},\tb{x}_{(0)}^{(n+1)}\big) \cdot a_{(\ell)}\cdot \tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)}.
+\end{align*}
+Substituting this into the expression for $\Delta y_{(\ell)}^{(n+1)}$ yields
+\begin{align*}
+    \Delta y_{(\ell)}^{(n+1)} = \frac{\gamma_{(\ell)} a_{(\ell)}}{n} \sum_{i=1}^{n} y_{(\ell)}^{(i)} \cdot c_i(a_{(\ell)}, \tb{x}^{(i)}_{(0)},\tb{x}_{(0)}^{(n+1)}) \cdot \tb{x}_{(0)}^{(i)\top} \tb{x}_0^{(n+1)},
+\end{align*}
+as desired.
+\end{proof}
+
+
+
+
+
+
+
+
+\subsection{Interpreting the Update via an Implicit Weight Vector}
+\label{subsec:interpreting_update_implicit_weight}
+
+Lemma \ref{lem:mechanical_query_response_update_sec} mechanically describes the query response evolution. To connect this to optimisation principles, we interpret the update by introducing an implicit weight vector $\tb{w}_{(\ell)}$ associated with the query response $y_{(\ell)}^{(n+1)}$ at each layer $\ell=0,\dots,L$, similar to \citet{Vladymyrov2024LinearTransformersVersatile}.
+
+This $\tb{w}_{(\ell)} \in \R^d$ relates to $y_{(\ell)}^{(n+1)}$ via:
+\begin{align}
+    y_{(\ell)}^{(n+1)} = -\tb{x}_{(0)}^{(n+1)\top} \tb{w}_{(\ell)}, \label{eq:implicit_w_definition_iterative}
+\end{align}
+where the negative sign ensures consistency with our Transformer prediction (Definition \ref{def:L_layer_transformer_and_prediction}).
+We set $\tb{w}_{(0)} = \tb{0}$, consistent with $y_{(0)}^{(n+1)} = 0$.
+While $\tb{w}_{(\ell)}$ is generally not unique (as \eqref{eq:implicit_w_definition_iterative} only specifies its projection onto $\tb{x}_{(0)}^{(n+1)}$), our analysis concerns $\Delta y_{(\ell)}^{(n+1)}$ (depending only on this projection of $\Delta\tb{w}_{(\ell)}$) or scenarios with further constraints like the Consistency Condition.
+
+The change $\Delta y_{(\ell)}^{(n+1)} = y_{(\ell+1)}^{(n+1)} - y_{(\ell)}^{(n+1)}$ thus relates to $\Delta\tb{w}_{(\ell)} \coloneqq \tb{w}_{(\ell+1)} - \tb{w}_{(\ell)}$ by:
+\begin{align}
+    \Delta y_{(\ell)}^{(n+1)} = -\tb{x}_{(0)}^{(n+1)\top} \Delta\tb{w}_{(\ell)}. \label{eq:delta_y_vs_delta_w_iterative}
+\end{align}
+Combining with Lemma \ref{lem:mechanical_query_response_update_sec} characterises the projected update of $\tb{w}_{(\ell)}$:
+\begin{align}
+    \tb{x}_{(0)}^{(n+1)\top}\Delta\tb{w}_{(\ell)} = -\frac{\gamma_{(\ell)}a_{(\ell)}}{n} \sum_{i=1}^{n}  c_i\big(a_{(\ell)}, \tb{x}^{(i)}_{(0)},\tb{x}_{(0)}^{(n+1)}\big)\, (\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)})\,y_{(\ell)}^{(i)}. \label{eq:projected_w_update_iterative}
+\end{align}
+To interpret this as a GD step on a loss parametrised by $\tb{w}_{(\ell)}$, the internal responses $y_{(\ell)}^{(i)}$ ($i \le n$) must consistently relate to this $\tb{w}_{(\ell)}$. This motivates the following assumption.
+
+
+\begin{assumption}[Consistency Condition]
+\label{asm:consistency_condition}
+The \emph{Consistency Condition} at layer $\ell$ posits the existence of an implicit weight vector $\tb{w}_{(\ell)}$ satisfying \eqref{eq:implicit_w_definition_iterative} for the query response $y_{(\ell)}^{(n+1)}$ and also relating all prompt example responses $y_{(\ell)}^{(i)}$ (for $i=1, \dots, n$) to initial targets $y_{(0)}^{(i)}$ via the same linear model:
+\begin{align}
+    y_{(\ell)}^{(i)} \equiv y_{(0)}^{(i)} - \tb{w}_{(\ell)}^\top \tb{x}_{(0)}^{(i)} \quad \text{for } i=1, \dots, n. \label{eq:consistency_condition_formula}
+\end{align}
+\end{assumption}
+
+
+
+The Consistency Condition essentially posits that layer-$\ell$ responses $y_{(\ell)}^{(i)}$ result from a single linear correction $-\tb{w}_{(\ell)}$ applied to initial targets $y_{(0)}^{(i)}$.
+While this holds intrinsically for \emph{linear} attention \citep{Ahn2023aTransformersLearnImplement, vonOswald2023TransformersLearnInContext}, its status differs for our non-linear $\ALUab$ activations. For $\ell > 0$, the non-linear response row update \eqref{eq:Y_update_alu_corrected_formatted} means Assumption \ref{asm:consistency_condition} is not guaranteed. Instead, it suggests a trained $\ALUab$-Transformer might learn an \emph{emergent behaviour} approximating this consistency, particularly if beneficial for ICL.
+Crucially though, the assumption holds unconditionally for the initial layer ($\ell=0$), enabling a robust link between a 1-layer $\ALUab$-Transformer's prediction and a single GD step as we will see in Corollary \ref{cor:unconditional_first_step_gd}.
+
+\begin{remark}
+\label{rem:consistency_condition_details_final}
+Assumption \ref{asm:consistency_condition} asserts the \emph{existence} of at least one $\tb{w}_{(\ell)}$ satisfying the linear relations \eqref{eq:consistency_condition_formula} and \eqref{eq:implicit_w_definition_iterative}, even if not uniquely determined (e.g., if $d > n+1$). The subsequent GD interpretation (Proposition \ref{prop:conditional_gd_for_w_iterative}) relies on the gradient at any such $\tb{w}_{(\ell)}$, which, as its proof shows, yields a unique projected update.
+\end{remark}
+
+
+
+Under Assumption \ref{asm:consistency_condition}, a direct GD correspondence emerges. The Transformer's update emulates GD on the following query-adaptive \emph{Weighted Mean Squared Error} (WMSE) loss, $\Lo_{\textup{query}}(\tb{w}, a_{(\ell)})$, where each prompt example's squared error is weighted by $c_i$ from \eqref{eq:c_i_definition_iterative}:
+\begin{align}
+    \Lo_{\textup{query}}(\tb{w}, a_{(\ell)}) \coloneqq \frac{1}{2n} \sum_{i=1}^{n} c_i(a_{(\ell)}, \tb{x}^{(i)}_{(0)}, \tb{x}_{(0)}^{(n+1)}) \left(\tb{w}^\top \tb{x}_{(0)}^{(i)} - y_{(0)}^{(i)}\right)^2, \label{eq:L_query_definition_GENERAL_a_precise_iterative}
+\end{align}
+with $y_{(0)}^{(i)} = \tb{w}^{*\top}\tb{x}_{(0)}^{(i)}$. Note that the $c_i$ terms can be negative if $\alpha, \beta < 0$, an implication discussed further in Section~\ref{subsec:discussion_synthesis_minimiser}. Proposition \ref{prop:conditional_gd_for_w_iterative} formalises the GD correspondence.
+
+
+
+\begin{proposition}[GD Correspondence under Consistency Condition]
+\label{prop:conditional_gd_for_w_iterative}
+For an $L$-layer $\ALUab$-Transformer with sparse parameters from \eqref{eq:sparsity_scalar_A_iterative_sec_intro}, let $\Lo_{\textup{query}}(\tb{w}, a_{(\ell)})$ be the WMSE loss \eqref{eq:L_query_definition_GENERAL_a_precise_iterative}. % Corrected label reference
+If Assumption \ref{asm:consistency_condition} holds at layer $\ell\in\{0,\ldots,L-1\}$ for an implicit weight vector $\tb{w}_{(\ell)}$, the query response change $\Delta y_{(\ell)}^{(n+1)} \coloneqq y_{(\ell+1)}^{(n+1)} - y_{(\ell)}^{(n+1)}$ satisfies:
+\begin{align}
+    \Delta y_{(\ell)}^{(n+1)} = -\tb{x}_{(0)}^{(n+1)\top} \left(\gamma_{(\ell)}a_{(\ell)} \nabla_{\tb{w}} \Lo_{\textup{query}}(\tb{w}_{(\ell)},a_{(\ell)})\right). \label{eq:delta_y_gd_form_iterative_prop_corrected}
+\end{align}
+\end{proposition}
+
+
+
+\begin{proof}
+Let $c_i$ denote $c_{i}(a_{(\ell)},\tb{x}_{(0)}^{(i)}, \tb{x}_{(0)}^{(n+1)})$ as defined in \eqref{eq:c_i_definition_iterative}.
+From Lemma \ref{lem:mechanical_query_response_update_sec} it is
+\begin{align}\label{eq:delta_y_for_comparison_concise_proof}
+    \Delta y_{(\ell)}^{(n+1)} = \frac{\gamma_{(\ell)}a_{(\ell)}}{n} \sum_{i=1}^{n}  c_i\cdot (\tb{x}_{(0)}^{(i)\top} \tb{x}_{(0)}^{(n+1)})\cdot y_{(\ell)}^{(i)}.
+\end{align}
+Next, consider the gradient of $\Lo_{\textup{query}}(\tb{w})$ \eqref{eq:L_query_definition_GENERAL_a_precise_iterative} with respect to $\tb{w}$:
+\begin{align*}
+    \nabla_{\tb{w}} \Lo_{\textup{query}}(\tb{w},a_{(\ell)}) = \frac{1}{n} \sum_{i=1}^{n} c_i \cdot\tb{x}_{(0)}^{(i)} \left(\tb{w}^\top \tb{x}_{(0)}^{(i)} - y_{(0)}^{(i)}\right).
+\end{align*}
+Evaluating this gradient at $\tb{w}_{(\ell)}$ and using Assumption \ref{asm:consistency_condition} (specifically $\tb{w}_{(\ell)}^\top \tb{x}_{(0)}^{(i)} - y_{(0)}^{(i)} = -y_{(\ell)}^{(i)}$), we obtain:
+\begin{align}
+    \nabla_{\tb{w}} \Lo_{\textup{query}}(\tb{w}_{(\ell)},a_{(\ell)}) = -\frac{1}{n} \sum_{i=1}^{n} c_i \cdot \tb{x}_{(0)}^{(i)} y_{(\ell)}^{(i)}. \label{eq:gradient_at_w_ell_concise_proof}
+\end{align}
+Now, we substitute this in the right-hand side of \eqref{eq:delta_y_gd_form_iterative_prop_corrected}:
+\begin{align*}
+    -\tb{x}_{(0)}^{(n+1)\top} \left(\gamma_{(\ell)}a_{(\ell)} \nabla_{\tb{w}} \Lo_{\textup{query}}(\tb{w}_{(\ell)},a_{(\ell)})\right) &= -\tb{x}_{(0)}^{(n+1)\top} \gamma_{(\ell)}a_{(\ell)} \Big( -\frac{1}{n} \sum_{i=1}^{n} c_i \cdot\tb{x}_{(0)}^{(i)} y_{(\ell)}^{(i)} \Big)  \\
+    &= \frac{\gamma_{(\ell)}a_{(\ell)}}{n} \sum_{i=1}^{n} c_i\cdot (\tb{x}_{(0)}^{(n+1)\top} \tb{x}_{(0)}^{(i)}) y_{(\ell)}^{(i)}.
+\end{align*}
+This final expression is identical to the expression for $\Delta y_{(\ell)}^{(n+1)}$ in \eqref{eq:delta_y_for_comparison_concise_proof}.
+\end{proof}
+
+
+
+
+
+
+
+Proposition \ref{prop:conditional_gd_for_w_iterative} and \eqref{eq:delta_y_vs_delta_w_iterative} imply the Transformer updates its implicit weight $\tb{w}_{(\ell)}$ via the projected update
+\begin{align}\label{eq:GD_interpretation} 
+    \tb{x}^{(n+1)\top}_{(0)}\big(\tb{w}_{(\ell+1)} - \tb{w}_{(\ell)}\big) =\tb{x}^{(n+1)\top}_{(0)}\big( -\eta_{(\ell)} \nabla_{\tb{w}} \Lo_{\textup{query}}(\tb{w}_{(\ell)},a_{(\ell)})\big),
+\end{align}
+where $\eta_{(\ell)} \coloneqq- \gamma_{(\ell)}a_{(\ell)}$. This represents a GD step on $\Lo_{\textup{query}}$ if step size $\eta_{(\ell)}>0$ (or ascent if $\eta_{(\ell)}<0$). We note again that $\Lo_{\textup{query}}$ \eqref{eq:L_query_definition_GENERAL_a_precise_iterative} depends on $a_{(\ell)}$ and thus the layer $\ell$ only through its sign.
+
+The Consistency Condition is intrinsically satisfied for $\ell=0$, so Proposition \ref{prop:conditional_gd_for_w_iterative} holds unconditionally for the initial layer.
+
+
+\begin{corollary}[Unconditional First-Step GD Correspondence]
+\label{cor:unconditional_first_step_gd}
+For an $\ALUab$-Transformer with sparse parameters as in \eqref{eq:sparsity_scalar_A_iterative_sec_intro}, the update to the query response at the initial layer ($\ell=0$), starting with $\tb{w}_{(0)} = \tb{0}$, is
+\begin{align}
+    \Delta y_{(0)}^{(n+1)} =- \tb{x}_{(0)}^{(n+1)\top} \left(\gamma_{(0)}a_{(0)} \nabla_{\tb{w}} \Lo_{\textup{query}}(\tb{w}_{(0)})\right), \label{eq:delta_y_gd_form_l0_prop_corrected}
+\end{align}
+where $\Lo_{\textup{query}}(\tb{w})$ is defined in \eqref{eq:L_query_definition_GENERAL_a_precise_iterative}. This correspondence holds unconditionally.
+\end{corollary}
+
+
+\begin{proof}
+This directly applies Proposition \ref{prop:conditional_gd_for_w_iterative} for $\ell=0$.
+Initialising $\tb{w}_{(0)} = \tb{0}$ aligns with $y_{(0)}^{(n+1)} = 0$. For $\ell=0$, Assumption \ref{asm:consistency_condition} ($y_{(0)}^{(i)} \equiv y_{(0)}^{(i)} - \tb{w}_{(0)}^\top \tb{x}_{(0)}^{(i)}$ for $i \le n$) is trivially satisfied by $\tb{w}_{(0)}=\tb{0}$. Thus, the Consistency Condition holds, and the result follows.
+\end{proof}
+
+
+This section connected the $\ALUab$-Transformer's iterative forward pass under sparse parameterisation \eqref{eq:sparsity_scalar_A_iterative_sec_intro} to gradient-based optimisation. Proposition \ref{prop:conditional_gd_for_w_iterative} showed that, if Assumption \ref{asm:consistency_condition} holds (for $\ell > 0$), the Transformer's implicit weight update mirrors a GD step targeting the WMSE loss $\Lo_{\textup{query}}(\tb{w}; a_{(\ell)})$ \eqref{eq:L_query_definition_GENERAL_a_precise_iterative}.
+Crucially, Corollary \ref{cor:unconditional_first_step_gd} established this WMSE-GD correspondence unconditionally for the initial layer ($\ell=0$, from $\tb{w}_{(0)}=\tb{0}$), providing a robust mechanistic link for the first learning step.
+
+The $\ALUab$ activation engenders the query-adaptive nature of $\Lo_{\textup{query}}$, where coefficients $c_i$ \eqref{eq:c_i_definition_iterative} dynamically re-weight prompt examples. This use of a weighted least squares (WLS) objective \citep{Delaigle2009WeightedLeast}, with query-adaptive weights akin to local regression \citep{Cleveland1988LocallyWeightedRegression}, suggests $\ALUab$ enables a more intricate learning strategy than linear attention's unweighted MSE \citep{Ahn2023aTransformersLearnImplement, vonOswald2023TransformersLearnInContext}, deepening the link between ICL and optimisation.
+
+The practical validity of Assumption \ref{asm:consistency_condition} for $\ell > 0$ and whether Transformers learn the sparse parameters \eqref{eq:sparsity_scalar_A_iterative_sec_intro} remain key questions. These are explored via 1-layer loss minimiser characterisation (Section \ref{sec:lossMminimser}) and experiments (Chapter \ref{ch:experiments}). Nonetheless, these findings offer strong theoretical grounding for non-linear attention implementing iterative, gradient-like learning.
+
+
+\section{Loss Minimiser of a 1-Layer Transformer} 
+\label{sec:lossMminimser}
+
+Section \ref{sec:iterative_updates_alu} established that an $\ALUab$-Transformer's forward pass can emulate iterative GD steps under sparse parameterisations. We now investigate if Transformers learn parameters consistent with such optimisation, focusing on a 1-layer $\ALUab$-Transformer. This section characterises the score transformation matrix $Q$ and value projection matrix $P$ that minimise the population in-context loss $f(P,Q)$ (Definition \ref{def:ic_loss_revised_2}). Our analysis adapts \citet{Ahn2023aTransformersLearnImplement}'s methodology for the $\ALUfam$ activation, addressing an analytical gap concerning non-symmetric score matrices by incorporating a necessary symmetry constraint, thus solidifying our generalised results.
+The section proceeds by: first, reparameterising the loss for fewer effective parameters (Section \ref{subsec:reparameterization_loss_minimiser}); second, establishing a tractable lower bound using Gaussian symmetries (Section \ref{subsec:reduction_via_symmetry_loss_minimiser}); and finally, characterising parameters achieving this bound and connecting to the original loss (Section \ref{subsec:characterization_of_minimizer_loss_minimiser}).
+As we are considering only a single layer, layer-specific subscripts $(\ell)$ on parameters are often omitted henceforth.
+
+
+\subsection{Reparameterisation of the In-Context Loss}
+\label{subsec:reparameterization_loss_minimiser}
+
+To analyse the 1-layer in-context loss $f(P,Q)$, we first simplify its dependence on parameters $P, Q \in \R^{(d+1)\times(d+1)}$. Following \citet{Ahn2023aTransformersLearnImplement} for analytical tractability, we constrain $Q$ to have its last row as zero: 
+\begin{align*}
+    Q \in \Qd \coloneqq \{M \in \R^{(d+1)\times(d+1)} : [M]_{d+1,:} = \mathbf{0}^\top \}.
+\end{align*}
+We partition $P$ and $Q \in \Qd$ as:
+\begin{align}\label{eq:partitionQP} % Kept original label
+P=\begin{pmatrix}P_{11}& \tb{p}_{12}\\ \tb{b}_0^\top & b_1\end{pmatrix},\quad
+Q=\begin{pmatrix}A&\tb{a}\\\tb{0}^\top&0\end{pmatrix},
+\end{align}
+where $A, P_{11}\in \R^{d \times d}$; $\tb{p}_{12},\tb{b}_0, \tb{a} \in \R^d$; and $b_1 \in \R$.
+Under this constraint, the Transformer's prediction, and thus the loss, depends only on block $A$ (from $Q$) and the last row of $P$. Lemma \ref{lem:only-b-A} formalises this reduced dependence for a general activation $\sigma$. We will specialise to $\sigma \in \ALUfam$ later when specific properties are required for the minimisation.
+
+
+
+
+
+\begin{lemma}[Prediction Parameter Dependence]
+\label{lem:only-b-A}
+Consider a 1-layer $\sigma$-Transformer with its value projection matrix $P$ and score transformation matrix $Q \in \Qd$, partitioned as in \eqref{eq:partitionQP}. Let $\tb{b}^\top \coloneqq (\tb{b}_0^\top \quad b_1)$ be the last row of $P$.
+Then, the Transformer's prediction $\TF_1^\sigma(Z_0)$ depends only on $\tb{b}$, $A$, and the prompt matrix $Z_0$:
+\begin{align*}
+    \TF_1^\sigma(Z_0)= -\frac{1}{n}\tb{b}^\top \sum_{i=1}^n \tb{z}^{(i)}\sigma\left(\tb{x}^{(i)\top}A\tb{x}^{(n+1)} \right).
+\end{align*}
+\end{lemma}
+
+
+\begin{proof}
+The $(d+1)$-th coordinate of the query token $\tb{z}^{(n+1)}$ is $y_{(0)}^{(n+1)}=0$. Thus, $Z_0$ does not contribute to $[Z_1]_{d+1,n+1}$, and the prediction $\TF_1^\sigma(Z_0) = -[Z_1]_{d+1,n+1}$ becomes
+\begin{align}\label{eq:TF_result_lemma_bA}
+\TF_1^\sigma(Z_0) = -\frac{1}{n}\left[P\,Z_0\,M\,\sigma(Z_0^\top Q Z_0)\right]_{d+1,n+1}.
+\end{align}
+The causal mask $M=\diag(1,\ldots,1,0)$ ensures $Z_0 M = \begin{pmatrix}\tb{z}^{(1)}& \cdots& \tb{z}^{(n)}& \tb{0}\end{pmatrix}$. Since $Q \in \Qd$ (its last row is zero) and $\tb{z}^{(n+1)\top} = (\tb{x}^{(n+1)\top} \quad 0)$, the last column of the attention scores is 
+\begin{align*}
+    [Z_0^\top Q Z_0]_{i,n+1} = \tb{x}^{(i)\top} A \tb{x}^{(n+1)}\quad\textup{for}\quad i \le n.
+\end{align*} 
+Denoting the last row of $P$ by $\tb{b}^\top$, it follows
+\begin{align*}
+    \big[P\,Z_0 M\,\sigma(Z_0^\top Q Z_0)\big]_{d+1,n+1}&=\tb{b}^\top(Z_0M)\big[\sigma(Z_0^\top Q Z_0)\big]_{:,n+1}\\&=\tb{b}^\top \sum_{i=1}^n \tb{z}^{(i)}\sigma\big(\tb{x}^{(i)\top}A\tb{x}^{(n+1)}\big).
+\end{align*}
+Substituting this in \eqref{eq:TF_result_lemma_bA} yields the result.
+\end{proof}
+
+
+Lemma \ref{lem:only-b-A} demonstrates that for a 1-layer $\sigma$-Transformer with $Q \in \Qd$, the prediction $\TF_1^\sigma(Z_0)$ depends only on the block $A$ (from $Q$) and the last row $\tb{b}$ (from $P$). Consequently, the in-context loss also simplifies.
+
+\begin{corollary}[Loss Parameter Dependence]
+\label{cor:iclossab}
+For a 1-layer $\sigma$-Transformer with $Q \in \Qd$, the in-context loss $f(P,Q)$ depends only on $\tb{b}^\top$ (the last row of $P$) and $A$ (the principal $d \times d$ block of $Q$), denoted $f(\tb{b},A)$:
+\begin{align*}
+f(\tb{b},A) = \mathbb{E}_{X_0, \tb{w}^*}  \!\bigg[ \Big(\frac{1}{n} \sum_{i=1}^{n} (\tb{b}_0^\top \tb{x}^{(i)}\!+\!b_1 \tb{w}^{*\top} \tb{x}^{(i)})\,\sigma\left(\tb{x}^{(i)\top}A\tb{x}^{(n+1)}\right) + \tb{w}^{*\top} \tb{x}^{(n+1)} \Big)^2\bigg]. 
+\end{align*}
+\end{corollary}
+
+
+
+\begin{proof}
+The result follows immediately by substituting the expression for $\TF_1^\sigma(Z_0)$ from Lemma \ref{lem:only-b-A} into the definition of the in-context loss (Definition \ref{def:ic_loss_revised_2}). We note that $z^{(i)\top}=\begin{pmatrix}
+    x^{(i)\top} & w^{*\top}x^{(i)}
+\end{pmatrix}$ and thus $\tb{b}^\top\tb{z}^{(i)}=\tb{b}_0^\top x^{(i)}+b_1w^{*\top}x^{(i)}$.
+\end{proof}
+
+
+
+
+\subsection{Reduction of the Loss via Symmetry}
+\label{subsec:reduction_via_symmetry_loss_minimiser}
+
+To simplify the analysis of $f(\tb{b},A)$ (Corollary \ref{cor:iclossab}) further, we establish a tractable lower bound $f_{\textup{low}}$. This derivation and subsequent minimiser characterisation fundamentally rely on the data-generating distribution's properties. We henceforth assume covariates $\tb{x}^{(i)}$ and ground-truth weights $\tb{w}^*$ are drawn from a standard multivariate normal distribution:
+\begin{align*}
+    \tb{x}^{(i)}\sim\N(0,I_d) \quad\text{for}\quad i=1,\ldots,n+1\quad \text{and}\quad \tb{w}^*\sim\N(0,I_d).
+\end{align*}
+Adapting techniques from \citet{Ahn2023aTransformersLearnImplement}, our approach exploits two key invariance properties of this distribution:
+\begin{itemize}
+    \item[(a)] Orthogonal invariance: For orthogonal $U,V \in \R^{d \times d}$, $U\tb{x}^{(i)}$, $V\tb{x}^{(n+1)}$, and $U\tb{w}^*$ remain $\N(0,I_d)$.
+    \item[(b)] Rademacher invariance: For $\Xi = \diag(\xi_k)$ with i.i.d. Rademacher random variables $\xi_k$ (i.e. $\mathbb{P}(\xi_k=1)=\mathbb{P}(\xi_k=-1)=\tfrac{1}{2}$), $\Xi \tb{x}^{(i)}$, $\Xi \tb{x}^{(n+1)}$, and $\Xi \tb{w}^*$ remain $\N(0,I_d)$. 
+\end{itemize}
+Using these properties and Jensen's inequality yields the following \emph{loss lower bound}.
+
+
+
+\begin{lemma}[Loss Lower Bound]
+\label{lem:lowerbound}
+Let $Q\in \Qd$ and $A,b_1$ as in partition \eqref{eq:partitionQP}. Let $A=USV^\top$ be a singular value decomposition (SVD) of $A$, where $U,V$ are orthogonal, and let $D=\diag(U^\top V)$.
+Then, the in-context loss $f(\tb{b},A)$ is bounded below by $f_{\textup{low}}(b_1, S,D) \le f(\tb{b},A)$, where
+\begin{align*}
+    f_{\textup{low}}(b_1,S,D) \coloneqq \mathbb{E}_{X_0, \tb{w}^*} \bigg[ \Big(
+    \frac{1}{n}\,  \sum_{i=1}^{n} b_1 \tb{w}^{*\top}
+    \tb{x}^{(i)}\,\sigma\bigl(\tb{x}^{(i)\top}S \tb{x}^{(n+1)}\bigr)+ 
+    \tb{w}^{*\top} D\, \tb{x}^{(n+1)} \Big)^2\bigg].
+\end{align*}
+\end{lemma}
+
+
+
+
+
+
+
+
+\begin{proof}
+Let $\theta:=(\tb{x}^{(1)},\ldots,\tb{x}^{(n)},\tb{x}^{(n+1)},\tb{w}^*)$ for brevity. The proof proceeds in three steps.
+
+
+\noindent\textbf{Step 1: Rotation to singular value basis.} 
+Let $A=USV^\top$ be an SVD of $A$, with $S$ diagonal and $U,V$ orthogonal, so $S=U^\top A V$. Applying orthogonal transformations $U$ to $\tb{x}^{(i)}, \tb{w}^*$, and $V$ to $\tb{x}^{(n+1)}$ in $f(\tb{b},A)$ (Corollary \ref{cor:iclossab}) leaves the expectation unchanged by Gaussian invariance (a):
+
+\begin{align*}
+    f(\tb{b}, A) &= \mathbb{E}_\theta \bigg[\Big(\frac{1}{n}\,  \sum_{i=1}^{n} (\tb{b}_0^\top \tb{x}^{(i)}+\tb{b}_1 \tb{w}_*^\top \tb{x}^{(i)})\,\sigma\bigl(\tb{x}^{(i)\top}A\,\tb{x}^{(n+1)}\bigr)+ (\tb{w}^*)^\top \tb{x}^{(n+1)} \Big)^2\bigg] \\
+    &\overset{(a)}{=} \mathbb{E}_\theta \bigg[\Big(\frac{1}{n}\,  \sum_{i=1}^{n} (\tb{b}_0^\top (U  \tb{x}^{(i)})+\tb{b}_1 (U\tb{w}_*)^\top  (U \tb{x}^{(i)}))\,\sigma\bigl((U\tb{x}^{(i)})^\top A\,(U\tb{x}^{(n+1)})\bigr) \\ &\hspace{1cm}+ (U\tb{w}_*)^\top V\tb{x}^{(n+1)} \Big)^2\bigg]
+    \\
+    &= \mathbb{E}_\theta \bigg[\Big(\frac{1}{n}\,  \sum_{i=1}^{n} (\tb{b}_0^\top U \tb{x}^{(i)}+\tb{b}_1 \tb{w}_*^\top (U^\top U) \tb{x}^{(i)})\,\sigma\bigl(\tb{x}^{(i)\top}(U^\top A\,V)\tb{x}^{(n+1)}\bigr) \\ &\hspace{1cm}+ \tb{w}_*^\top (U^\top V)\tb{x}^{(n+1)} \Big)^2\bigg]
+    \\
+    &=\mathbb{E}_\theta \bigg[\Big(\underbrace{\frac{1}{n}\,  \sum_{i=1}^{n} (\tb{b}_0^\top U \tb{x}^{(i)}\!+\!\tb{b}_1 \tb{w}_*^\top \tb{x}^{(i)})\,\sigma\bigl(\tb{x}^{(i)\top}S \tb{x}^{(n+1)}\bigr)+ \tb{w}_*^\top U^\top V \tb{x}^{(n+1)} }_{=:g(\theta)}\Big)^2\bigg].
+\end{align*}
+
+
+
+
+
+\noindent\textbf{Step 2: Symmetry via Rademacher and Jensen.} 
+Let $\Xi=\diag(\xi_k)$ be a diagonal matrix of i.i.d. Rademacher $\xi_k$. Since $\theta, \Xi$ are independent, Fubini's theorem and Gaussian invariance (b) yield
+\begin{align}\label{eq:Fubini1}
+    \E_\theta[g(\theta)^2]=\E_\Xi\big[\E_\theta[g(\theta)^2]\big]\overset{(b)}{=} \E_\Xi\big[\E_\theta[g(\Xi\theta)^2]\big]=\E_{\theta,\Xi}[g(\Xi\theta)^2].
+\end{align} 
+Applying Fubini and Jensen's inequality ($\E[X^2] \ge (\E[X])^2$) gives
+\begin{align}\label{eq:Jensen}
+    \E_{\theta,\Xi}[g(\Xi\theta)^2]=\E_\theta\big[\E_\Xi[(g(\Xi\theta)^2]\big]\geq\E_\theta\big[(\E_\Xi[g(\Xi\theta)])^2\big].
+\end{align}
+Note that $\Xi^\top = \Xi = \Xi^{-1}$ and $\Xi^\top S \Xi = S$. Using this and \eqref{eq:Fubini1}, we have
+\begin{align*}
+    f(\tb{b},A)&\overset{\eqref{eq:Fubini1}}{=}\mathbb{E}_{\theta,\Xi} \bigg[\Big(\frac{1}{n}\,  \sum_{i=1}^{n} (\tb{b}_0^\top U\Xi \tb{x}^{(i)} + \tb{b}_1 \tb{w}_*^\top\Xi^\top\Xi \tb{x}^{(i)})\,\sigma\bigl(\tb{x}^{(i)\top}\Xi^\top S \Xi \tb{x}^{(n+1)}\bigr)\\ &\hspace{1.7cm}+ \tb{w}_*^\top\Xi^\top U^\top V\Xi \tb{x}^{(n+1)} \Big)^2\bigg]
+    \\
+    &=\mathbb{E}_{\theta,\Xi} \bigg[\Big(\frac{1}{n}\,  \sum_{i=1}^{n} (\tb{b}_0^\top U\Xi \tb{x}^{(i)} + \tb{b}_1 \tb{w}_*^\top \tb{x}^{(i)})\,\sigma\bigl(\tb{x}^{(i)\top} S  \tb{x}^{(n+1)}\bigr)\\
+    &\hspace{1.7cm}+ \tb{w}_*^\top\Xi^\top U^\top V\Xi \tb{x}^{(n+1)} \Big)^2\bigg]
+\end{align*}
+Now, with Jensen's inequality \eqref{eq:Jensen} it is
+\begin{align*}
+    f(\tb{b},A)&\overset{\eqref{eq:Jensen}}{\geq} \mathbb{E}_{\theta} \Bigg[ \left( \E_\Xi \bigg[
+    \frac{1}{n}\,  \sum_{i=1}^{n} (\tb{b}_0^\top U\Xi \tb{x}^{(i)} + \tb{b}_1 \tb{w}_*^\top
+    \tb{x}^{(i)})\,\sigma\bigl(\tb{x}^{(i)\top} S  \tb{x}^{(n+1)}\bigr) \right. \\ 
+    &\hspace{2.2cm} \left. + \tb{w}_*^\top\Xi^\top U^\top V\Xi \tb{x}^{(n+1)} \bigg] \right)^2 \Bigg] \\ 
+    &=
+    \mathbb{E}_{\theta} \Bigg[ \bigg(
+    \frac{1}{n}\,  \sum_{i=1}^{n} (\tb{b}_0^\top U\E_\Xi [\Xi] \tb{x}^{(i)} + \tb{b}_1 \tb{w}_*^\top
+    \tb{x}^{(i)})\,\sigma\bigl(\tb{x}^{(i)\top} S  \tb{x}^{(n+1)}\bigr)\\ &\hspace{1.7cm}+ 
+    \tb{w}_*^\top\E_\Xi \big[\Xi^\top U^\top V\Xi\big] \tb{x}^{(n+1)} \bigg)^2\Bigg].
+\end{align*}
+We have established the \emph{loss lower bound}.
+
+
+
+
+\noindent\textbf{Step 3: Simplifications with Rademacher properties.} 
+Since $\E_\Xi[\Xi]=0_{d\times d}$, the $\tb{b}_0$ term vanishes. For $\E_\Xi[\Xi^\top U^\top V\Xi]$, its $(j,k)$-th entry $\E[\xi_j (U^\top V)_{j,k} \xi_k]$ is $(U^\top V)_{jk}$ if $j=k$ (as $\xi_j^2=1$) and zero otherwise (as $\xi_j$ are i.i.d. mean-zero). Thus, $\E_\Xi[\Xi^\top U^\top V\Xi]=\diag(U^\top V) \eqqcolon D$. The lower bound from Step 2 becomes:
+\begin{align*}
+    \E_\theta \Bigg[ \bigg( \frac{1}{n}\,  \sum_{i=1}^{n} \tb{b}_1 \tb{w}^{*\top} \tb{x}^{(i)}\,\sigma\bigl(\tb{x}^{(i)\top} S  \tb{x}^{(n+1)}\bigr)+ \tb{w}^{*\top} D\, \tb{x}^{(n+1)} \bigg)^2\Bigg],
+\end{align*}
+which is $f_{\textup{low}}(b_1, S, D)$.
+\end{proof}
+
+
+\begin{remark}
+\label{rem:svd_non_uniqueness_for_f_low}
+The SVD $A=USV^\top$ is not always unique, so $D=\diag(U^\top V)$ and $f_{\textup{low}}(b_1,S,D)$ might vary with the SVD choice for a general $A$. This variability, however, does not impact subsequent derivations; $S, D$ are understood to derive from any valid SVD.
+\end{remark}
+
+
+Analysis simplifies if $A$ is restricted to be symmetric, permitting eigendecomposition. This restriction is crucial for minimisation, as it resolves a critical issue in the proof strategy adapted from \citet{Ahn2023aTransformersLearnImplement} which arises for non-symmetric $A$. We therefore consider
+\begin{align}\label{eq:Qdsym}
+    Q \in \mathcal{Q}_{d\times d}^{\sym}
+    \;\coloneqq\;
+    \bigl\{\,\hat{Q} \in \mathcal{Q}_{d\times d}: A := \hat{Q}_{1:d,1:d}= A^\top \textup{ is symmetric}\bigr\}
+\end{align}
+For symmetric $A$, Lemma \ref{lem:lowerbound} specialises as follows:
+
+
+\begin{corollary}[Loss Lower Bound for Symmetric A]
+\label{cor:lowerboundeigenval}
+For the 1-layer in-context loss $f(\tb{b},A)$ (Corollary \ref{cor:iclossab}) with symmetric $A$ (so $Q \in \Qds$), let $A=U\Lambda U^\top$ be an eigendecomposition (with $U$ orthogonal). Then $f(\tb{b},A) \ge f_{\textup{low}}(b_1, \Lambda)\eqqcolon f_\low(\tb{b},A)$, where
+\begin{align*}
+    f_{\textup{low}}(b_1,\Lambda) \coloneqq \mathbb{E}_{X_0, \tb{w}^*} \bigg[ \Big(
+    \frac{1}{n}\,  \sum_{i=1}^{n} b_1 \tb{w}^{*\top}
+    \tb{x}^{(i)}\,\sigma\bigl(\tb{x}^{(i)\top}\Lambda \tb{x}^{(n+1)}\bigr)+ 
+    \tb{w}^{*\top} \tb{x}^{(n+1)} \Big)^2\bigg].
+\end{align*}
+\end{corollary}
+
+
+\begin{proof}
+The proof mirrors that of Lemma \ref{lem:lowerbound}. With symmetric $A=U\Lambda U^\top$, we effectively set $S=\Lambda$ and $V=U$ in Lemma \ref{lem:lowerbound}'s SVD framework, yielding $D=\diag(U^\top U) = I_d$. The result follows.
+\end{proof}
+
+
+
+
+Importantly, while the specific eigendecomposition \( A = U \Lambda U^\top \) is not unique, the quantity \( f_\low(b_1, \Lambda) \) depends on it only through the ordering of the eigenvalues in \( \Lambda \). However, this ordering is immaterial in expectation, rendering \( f_\low(\tb{b}, A) = f_\low(b_1, \Lambda) \) independent of the particular eigendecomposition chosen. The fact that this quantity is well-defined plays a crucial role in establishing our main result in Theorem~\ref{thm:main_minimiser_theorem}.
+
+
+
+
+
+
+
+
+
+
+
+\subsection{Characterisation of the Minimiser}
+\label{subsec:characterization_of_minimizer_loss_minimiser}
+
+Having established $f_{\textup{low}}(b_1,S,D)$ as a lower bound for $f(\tb{b},A)$, we now aim to find parameters minimising this bound and show $f$ and $f_\low$ coincide at this minimum, largely adapting \citet{Ahn2023aTransformersLearnImplement}'s strategy.
+To simplify $f_{\textup{low}}(b_1,S,D)$, we first integrate out $\E_{\tb{w}^*}$ (where $\tb{w}^* \sim \N(0,I_d)$) and absorb $b_1$ into $S$. The latter uses positive homogeneity of $\ALUab$; two further algebraic identities are also essential for applying Stein's lemma subsequently.
+
+\begin{remark}
+\label{rem:alu_properties_for_minimiser}
+The $\ALUab$ (with $\sigma=\ALUab$) exhibits:
+\begin{itemize}
+    \item Positive homogeneity: For $t \ge 0, x \in \R$, $\sigma(tx) = t \sigma(x)$.
+    \item Identities for Stein's lemma: For $t \neq 0$,
+    \begin{align}
+        \sigma'(t)+\sigma'(-t)&=\alpha+\beta,\label{eq:ALUproperties_stein}\\
+        \sigma(t)^{2}+\sigma(-t)^{2}&=(\alpha^{2}+\beta^{2})t^{2}.\label{eq:ALUproperties2_stein}
+    \end{align}
+    As shown in Section \ref{subsec:why-alu}, identities \eqref{eq:ALUproperties_stein}-\eqref{eq:ALUproperties2_stein} (under mild regularity conditions) uniquely define $\ALUfam$, making it necessary for our Stein's lemma-based proof.
+\end{itemize}
+\end{remark}
+
+
+The absorption of $b_1$ is a notational convenience and not strictly necessary; $b_1$ could be propagated. The fundamental need for the properties of the $\ALUfam$ lies in identities \eqref{eq:ALUproperties_stein}-\eqref{eq:ALUproperties2_stein}, essential for our use of Stein's Lemma.
+
+
+
+\begin{lemma}[Simplified Loss Lower Bound]
+\label{lem:rewritelosslower}
+    The loss lower bound $f_{\textup{low}}(b_1,S,D)$ from Lemma \ref{lem:lowerbound} with $\sigma=\ALUab$, setting $\tilde{S}\coloneqq b_1 S$, can be rewritten as $f_{\textup{low}}(\tilde{S},D)$:
+    \begin{align}\label{eq:finfalflow}
+         f_{\textup{low}}(\tilde{S}, D)=\E_{X_0}&\bigg[\frac{1}{n^2}\sum_{i,j=1}^n \sigma\Big(\tb{x}^{(n+1)\top}\tilde{S}\tb{x}^{(i)}\Big)
+        \sigma\Big(\tb{x}^{(n+1)\top}\tilde{S}\tb{x}^{(j)}\Big) \langle \tb{x}^{(i)},\tb{x}^{(j)}\rangle \nonumber
+        \\&\;\;\;+ \frac{2}{n}\sum_{i=1}^n 
+        \sigma\Big(\tb{x}^{(n+1)\top}\tilde{S}\tb{x}^{(i)}\Big)\langle \tb{x}^{(i)},D\tb{x}^{(n+1)}\rangle\nonumber\\&\;\;\;+\tb{x}^{(n+1)\top}D^2\tb{x}^{(n+1)}\bigg].
+    \end{align}
+\end{lemma}
+\begin{proof}
+    We start with $f_\low(b_1,S,D)$ from Lemma~\ref{lem:lowerbound}.
+
+
+    \noindent\textbf{Step 1: Absorbing $b_{1}$ into $S$.}
+    Using $\sigma$'s positive homogeneity ($\sigma(ct)=c\sigma(t)$ for $c\ge 0$), for $b_1\ge 0$, setting $\tilde S:=b_{1}S$ allows writing \[b_1 \tb{w}^{*\top}\tb{x}^{(i)}\sigma(\tb{x}^{(i)\top}S \tb{x}^{(n+1)}) = \tb{w}^{*\top}\tb{x}^{(i)}\sigma(\tb{x}^{(i)\top}\tilde S \tb{x}^{(n+1)}).\] 
+    If $b_{1}<0$, replacing $\tb{x}^{(i)}$ with $-\tb{x}^{(i)}$ (which leaves the Gaussian distribution unchanged) makes $-b_1 > 0$, allowing similar absorption. Thus, for all $b_{1}\in\mathbb{R}$, with $\tilde{S}=b_1S$:
+    \begin{align*}
+       f_\text{low}(b_1, S, D)=f_\text{low}(\tilde{S}, D)=\mathbb{E} \Big[ \big(
+            \frac{1}{n}  \sum_{i=1}^{n}  \tb{w}^{*\top}
+            \tb{x}^{(i)}\sigma\bigl(\tb{x}^{(i)\top}\tilde{S}  \tb{x}^{(n+1)}\bigr)\!+\! 
+            \tb{w}^{*\top} D \tb{x}^{(n+1)} \big)^2\Big].
+    \end{align*}
+
+    
+    \noindent\textbf{Step 2: Integrating out $\tb{w}^*$.}
+    Let
+    \[
+    T(X_0) \coloneqq \frac{1}{n} \sum_{i=1}^{n} \tb{x}^{(i)}\sigma(\tb{x}^{(i)\top}\tilde{S} \tb{x}^{(n+1)}) + D\tb{x}^{(n+1)}.
+    \]
+    The expression from step one is $\mathbb{E}_{X_0, \tb{w}^*} [(\tb{w}^{*\top}T(X_0))^2]$. Since $\tb{w}^* \sim \N(0,I_d)$ is independent of $X_0$:
+    \begin{align*}
+        \mathbb{E}_{\tb{w}^*}[(\tb{w}^{*\top}T(X_0))^2] &= T(X_0)^\top \mathbb{E}_{\tb{w}^*}[\tb{w}^* \tb{w}^{*\top}] T(X_0) \\&= T(X_0)^\top I_d T(X_0) = \|T(X_0)\|^2.
+    \end{align*}
+    Taking the expectation $\E_{X_0}[\|T(X_0)\|^2]$ and expanding $\|T(X_0)\|^2$ yields \eqref{eq:finfalflow}.
+\end{proof}
+
+
+
+A critical point arises with $f_{\textup{low}}(\tilde{S},D)$ from \eqref{eq:finfalflow}. While its first two terms are tractable adapting \citet{Ahn2023aTransformersLearnImplement}, their treatment of the third,
+\[
+\mathbb{E}_{X_0}[\tb{x}^{(n+1)\top}D^2\tb{x}^{(n+1)}] = \operatorname{Tr}(D^2),
+\]
+as constant is not generally valid. For non-symmetric $A$ with SVD $A=USV^\top$, $U,V$ (and thus $D=\diag(U^\top V)$) depend on $A$, rendering $\operatorname{Tr}(D^2)$ a non-constant function of $A$ (and even SVD choice) that cannot be disregarded when minimising over general $A$.
+
+Minimising $f_{\textup{low}}(\tilde{S},D)$ with an $A$-dependent $\operatorname{Tr}(D^2)$ term is not straight-forward. We therefore restrict $A$ to be symmetric, ensuring $\operatorname{Tr}(D^2)$ becomes constant. For symmetric $A$, an eigendecomposition $A=U\Lambda U^\top$ allows choosing $S=\Lambda$ and $V=U$, so $D=\diag(U^\top U) = I_d$, yielding $\operatorname{Tr}(D^2)=d$. Our minimiser search is thus restricted to
+\begin{align*}
+    Q\in\Qds \coloneqq \bigl\{\hat{Q} \in \Qd : A := \hat{Q}_{1:d,1:d} \text{ is symmetric}\bigr\},
+\end{align*}
+Under this constraint, $f_{\textup{low}}(\tilde{S},D)$ simplifies: $\tilde{S}$ becomes $\tilde{\Lambda} \coloneqq b_1\Lambda$, $D=I_d$, and the $\operatorname{Tr}(D^2)$ term becomes $d$. Disregarding this constant leads to the effective objective in Corollary \ref{cor:floweq}.
+
+
+
+\begin{corollary}[Minimisation Objective for Symmetric A]
+\label{cor:floweq}
+    When $Q \in \Qds$, the loss lower bound $f_{\textup{low}}(b_1,\Lambda)$ from Corollary \ref{cor:lowerboundeigenval} differs from $\tilde{f}_{\textup{low}}(\tilde{\Lambda})=\tilde{f}(\tb{b},A)$ only by an additive constant, where $\tilde{\Lambda} \coloneqq b_1\Lambda$ and
+    \begin{align}
+        \tilde{f}(\tb{b},A)=\tilde{f}_{\textup{low}}(\tilde{\Lambda })\coloneqq
+        \E_{X_0}&\bigg[\frac{1}{n^2}\sum_{i,j=1}^n \sigma\Big(\tb{x}^{(n+1)\top}\tilde{ \Lambda }\tb{x}^{(i)}\Big)
+        \sigma\Big(\tb{x}^{(n+1)\top}\tilde{ \Lambda }\tb{x}^{(j)}\Big) \langle \tb{x}^{(i)},\tb{x}^{(j)}\rangle \nonumber
+        \\&\hspace{1cm}+ \frac{2}{n}\sum_{i=1}^n \sigma\Big(\tb{x}^{(n+1)\top}\tilde{ \Lambda }\tb{x}^{(i)}\Big)\langle
+        \tb{x}^{(i)},\tb{x}^{(n+1)}\rangle\bigg]. \label{eq:f_tilde_low_definition}
+    \end{align}
+    Thus, they share the same minimisers with respect to $\tilde{\Lambda}$.
+\end{corollary}
+
+
+\begin{proof}
+    For $Q\in\Qds,$ Corollary~\ref{cor:lowerboundeigenval} defines $f_\low(b_1,\Lambda).$ The proof then mirrors that of Lemma~\ref{lem:rewritelosslower}, noting that the third term becomes the constant $\E_{X_0}[\tb{x}^{(n+1)\top}\tb{x}^{(n+1)}]=d$.
+\end{proof}
+
+
+
+
+
+
+We now derive a closed-form expression for $\tilde{f}_{\textup{low}}(\tilde{\Lambda})$ by applying Stein's lemma \citep{Stein1981EstimationMeanNormal}. For a standard normal $\tb{x}$, this states:
+\begin{align}\label{eq:Stein} % Kept original label
+    \E_{\tb{x}}[\sigma(\tb{v}^\top \tb{x})\,\tb{x}^\top]=
+    \E_{\tb{x}}[\sigma'(\tb{v}^\top \tb{x})]\tb{v}^\top.
+\end{align}
+This, with $\ALUab$ properties (Remark \ref{rem:alu_properties_for_minimiser}), allows explicit computation of expectations in $\tilde{f}_{\textup{low}}(\tilde{\Lambda})$, adapting previous applications from \citet{Erdogdu2016NewtonSteinMethod, Ahn2023aTransformersLearnImplement}.
+
+
+
+\begin{lemma}[Closed-Form Expression for $\tilde{f}_\low$]
+\label{lem:losslowerminimizer}
+    Let $Q\in\Qds,\; P\in\R^{(d+1)\times(d+1)}$ and $\tilde{f}_\low(\tb{b},A)=\tilde{f}_{\textup{low}}(\tilde{\Lambda})$ be the objective from Corollary \ref{cor:floweq}. With $\sigma=\ALUab$, i.i.d. $\tb{x}^{(i)} \sim \N(0,I_d)$, and diagonal $\tilde{\Lambda}$, it is
+    \begin{align*}
+        \tilde{f}_{\textup{low}}(\tilde{\Lambda})=\frac{2(\alpha^2+\beta^2)(d+2)+(\alpha+\beta)^2(n-1)}{4n}\operatorname{Tr}(\tilde{\Lambda}^2)+(\alpha+\beta)\operatorname{Tr}(\tilde{\Lambda}). 
+    \end{align*}
+\end{lemma}
+
+
+
+
+
+\begin{proof}
+    Let $\sigma\coloneqq \ALUab$. We evaluate the terms in $\tilde{f}_{\textup{low}}(\tilde{\Lambda})$ from Corollary \ref{cor:floweq} individually, using Stein's Lemma \eqref{eq:Stein} and $\ALUab$ properties \eqref{eq:ALUproperties_stein}, \eqref{eq:ALUproperties2_stein} from Remark \ref{rem:alu_properties_for_minimiser}. Note that $\tilde{\Lambda}^\top=\tilde{\Lambda}$ and $\langle \tb{v},\tb{u}\rangle =\tb{v}^\top \tb{u}=\tb{u}^\top \tb{v}$, which we will use regularly and without comment.
+
+    \noindent\textbf{Step 1. Off-diagonal terms ($i\neq j$):} 
+    Let 
+    \[
+    T_\textup{off-diag} \coloneqq 
+    \E_{\tb{x}^{(n+1)},\tb{x}^{(i)},\tb{x}^{(j)}}\bigl[ \sigma(\tb{x}^{(n+1)\top} \tilde{\Lambda} \tb{x}^{(i)}) \sigma(\tb{x}^{(n+1)\top} \tilde{\Lambda} \tb{x}^{(j)}) \tb{x}^{(i)\top} \tb{x}^{(j)} \bigr]
+    \]
+    For fixed $\tb{x}^{(n+1)}$ and $\tb{x}^{(j)}$, apply Stein's lemma \eqref{eq:Stein} to the expectation over $\tb{x}^{(i)}$:
+    \[
+    \E_{\tb{x}^{(i)}}\bigl[\sigma(\tb{x}^{(n+1)\top}\tilde{\Lambda}\tb{x}^{(i)})\, \tb{x}^{(i)\top}\bigr] = \E_{\tb{x}^{(i)}}\bigl[\sigma'(\tb{x}^{(n+1)\top}\tilde{\Lambda}\tb{x}^{(i)})\bigr]\,\tb{x}^{(n+1)\top}\tilde{\Lambda}.
+    \]
+    $\tb{x}^{(i)}$ is symmetrically distributed, so $\E_{\tb{x}^{(i)}}\bigl[\sigma'(\tb{x}^{(n+1)\top}\tilde{\Lambda}\tb{x}^{(i)})\bigr]=
+    \E_{\tb{x}^{(i)}}\bigl[\sigma'(-\tb{x}^{(n+1)\top}\tilde{\Lambda}\tb{x}^{(i)})\bigr]$, and from \eqref{eq:ALUproperties_stein} it is $\sigma'(-t)+\sigma'(t)=\alpha+\beta$. Therefore, it must be $\E_{\tb{x}^{(i)}}\bigl[\sigma'(\tb{x}^{(n+1)\top}\tilde{\Lambda}\tb{x}^{(i)})\bigr]=\frac{\alpha+\beta}{2}\eqqcolon c_1$. Substituting in $T_\textup{off-diag}$ yields
+    \begin{align*}
+        T_\textup{off-diag} &= c_1 \cdot \E_{\tb{x}^{(n+1)},\tb{x}^{(j)}}\Bigl[   \sigma\bigl(\tb{x}^{(n+1)\top} \tilde{\Lambda} \tb{x}^{(j)}\bigr) \, \tb{x}^{(n+1)\top}\tilde{\Lambda} \tb{x}^{(j)} 
+    \Bigr]\\&=  c_1 \cdot \E_{\tb{x}^{(n+1)},\tb{x}^{(j)}}\Bigl[      
+    \sigma\bigl(\tb{x}^{(n+1)\top} \tilde{\Lambda} \tb{x}^{(j)}\bigr)\tb{x}^{(j)\top}\tilde{\Lambda} \tb{x}^{(n+1)}\Bigr].
+    \end{align*}
+    Proceeding analogously for $\tb{x}^{(j)}$ gives
+    \begin{align}\label{eq:offdiag}
+        T_\textup{off-diag}=c_1^2\cdot \E_{\tb{x}^{(n+1)}}\big[\tb{x}^{(n+1)\top}\tilde{\Lambda}^2\tb{x}^{(n+1)}\big]=c_1^2\cdot\operatorname{Tr}(\tilde{\Lambda}^2).
+    \end{align}
+
+    \noindent\textbf{Step 2: Cross term.} 
+    Let
+    \(
+    T_{\text{cross}} = \E_{\tb{x}^{(n+1)},\tb{x}^{(i)}}\big[\sigma(\tb{x}^{(n+1)\top}\tilde{\Lambda}\tb{x}^{(i)})\tb{x}^{(i)\top}\tb{x}^{(n+1)}\big].
+    \)
+    Again with \eqref{eq:Stein}, \eqref{eq:ALUproperties_stein},
+    \begin{align}
+    \label{eq:cross}
+    T_\textup{cross}=c_1\cdot\E_{\tb{x}^{(n+1)}}\big[\tb{x}^{(n+1)\top}
+    \tilde{\Lambda}\tb{x}^{(n+1)}\big]=c_1\cdot \operatorname{Tr}(\tilde{\Lambda}).
+    \end{align}
+
+
+    \noindent\textbf{Step 3. Diagonal terms ($i=j$):}
+    Consider
+    \begin{align*}
+    T_{\text{diag}} =\E_{\tb{x}^{(n+1)},\tb{x}^{(i)}}\left[\sigma\bigl(\tb{x}^{(n+1)\top} \tilde{\Lambda} \tb{x}^{(i)}\bigr)^2 \, \|\tb{x}^{(i)}\|^2 \right].
+    \end{align*}
+    By \eqref{eq:ALUproperties2_stein}, it is $\sigma(t)^2+\sigma(-t)^2=(\alpha^2+\beta^2) t^2$
+    and again with the symmetric distribution of $\tb{x}^{(i)}$
+    \begin{align*}
+        \E_{\tb{x}^{(i)}}\big[\sigma(\ldots)^2 \|\tb{x}^{(i)}\|^2\big]&= \frac{1}{2}\E_{\tb{x}^{(i)}}\big[(\sigma(\ldots)^2 + \sigma(-\ldots)^2)\|\tb{x}^{(i)}\|^2\big] \\
+        &=\frac{\alpha^2+\beta^2}{2}\E_{\tb{x}^{(i)}}\big[(\ldots)^2 \|\tb{x}^{(i)}\|^2\big]\eqqcolon c_2\cdot\E_{\tb{x}^{(i)}}\big[(\ldots)^2 \|\tb{x}^{(i)}\|^2\big],
+    \end{align*}
+    and thus, with the Gaussian fourth-moment identity
+    \begin{align}\label{eq:diag}
+        T_\textup{diag}&= c_2\cdot \E_{\tb{x}^{(n+1)},\tb{x}^{(i)}}\Big[\bigl(\tb{x}^{(n+1)\top} \tilde{\Lambda} \tb{x}^{(i)}\bigr)^2 \, \|\tb{x}^{(i)}\|^2 \Big]\nonumber
+        \\&= c_2\cdot \E_{\tb{x}^{(n+1)},\tb{x}^{(i)}}\big[\tb{x}^{(i)\top}\tilde{\Lambda}\tb{x}^{(n+1)}\tb{x}^{(n+1)\top} \tilde{\Lambda} \tb{x}^{(i)} \, \|\tb{x}^{(i)}\|^2 \big]\nonumber\\
+        &=c_2 \cdot \E_{\tb{x}^{(i)}}\big[\tb{x}^{(i)\top} \tilde{\Lambda}^2 \tb{x}^{(i)}\cdot \tb{x}^{(i)\top}I_d\tb{x}^{(i)}\big] \nonumber
+        \\&=c_2\cdot\big(\operatorname{Tr}(\tilde{\Lambda}^2)\operatorname{Tr}(I_d)+2\operatorname{Tr}(\tilde{\Lambda}^2I_d)\big)=c_2(d+2)\operatorname{Tr}(\tilde{\Lambda}^2).
+    \end{align}
+    
+
+    \noindent\textbf{Step 4: Combining terms.}
+    The objective $\tilde{f}_{\textup{low}}(\tilde{\Lambda})$ has $n(n-1)$ off-diagonal terms \eqref{eq:offdiag}, $n$ diagonal terms \eqref{eq:diag}, and $n$ cross terms \eqref{eq:cross}:
+    \begin{align*}
+        \tilde{f}_\low(\tilde{\Lambda})&=\frac{n(n-1)}{n^2}\cdot T_{\textup{off-diag}}+\frac{n}{n^2}\cdot T_\textup{diag}+\frac{2n}{n}\cdot T_\textup{cross}\\
+        &=\frac{c_1^2(n-1)+c_2(d+2)}{n} \operatorname{Tr}(\tilde{\Lambda}^2)+2 c_1  \operatorname{Tr}(\tilde{\Lambda})\\
+        &=\frac{2(\alpha^2+\beta^2)(d+2)+(\alpha+\beta)^2(n-1)}{4n}\operatorname{Tr}(\tilde{\Lambda}^2)+(\alpha+\beta)\operatorname{Tr}(\tilde{\Lambda}).
+    \end{align*}
+\end{proof}
+
+Lemma \ref{lem:losslowerminimizer} provides a closed-form expression for $\tilde{f}_{\textup{low}}(\tilde{\Lambda})$, the effective objective for minimising $f_\low(\tb{b},A)$ when $Q \in \Qds$. This expression, as will be shown, is quadratic in $b_1 A$ (via its Frobenius norm), allowing straightforward minimisation to find an optimal $(b_1A)^*$.
+This optimal $(b_1A)^*$ determines the symmetric $A^*$ in $Q^*$ up to the scalar $b_1$. To identify a minimiser for the original loss $f(\tb{b},A)$, we demonstrate that this $(b_1A)^*$ and a specific $\tb{b}$ (namely $\tb{b}_0=\tb{0}$) make $f(\tb{b},A)$ coincide with its lower bound $f_{\textup{low}}(b_1,\Lambda)$. Achieving this lower bound confirms that the constructed $(P^*, Q^*)$ minimise $f(P,Q)$ on $Q \in \Qds$. This is formalised as:
+
+
+
+\begin{theorem}[Loss Minimiser]
+\label{thm:main_minimiser_theorem}
+Let covariates $\tb{x}^{(i)} \sim \N(0,I_d)$ for $i=1,\dots,n+1$ and ground-truth weights $\tb{w}^* \sim \N(0,I_d)$. Let $\sigma=\ALUab$ be the activation function, with $\alpha,\beta \in \R$ not both simultaneously zero.
+Consider a 1-layer $\sigma$-Transformer with parameters $P\in\R^{(d+1)\times(d+1)}$ and $Q\in\Qds$.
+Then, parameters $(P^*, Q^*)$ of the form
+\begin{align}
+    P^* = \begin{pmatrix} P_{11} & \tb{p}_{12}\\ \tb{0}^\top & -\gamma \end{pmatrix}, \quad 
+    Q^* = \frac1\gamma\begin{pmatrix}
+        c\cdot I_d & \tb{a}\\ \tb{0}^\top & 0
+    \end{pmatrix}, \quad c=\tfrac{2n(\alpha+\beta)}{2(\alpha^2+\beta^2)(d+2)+(\alpha+\beta)^2(n-1)} \label{eq:minimiser_form_theorem_explicit}
+\end{align}
+where $P_{11} \in \R^{d \times d}, \tb{p}_{12} \in \R^d, \tb{a} \in \R^d$ are arbitrary, constitute a minimiser of the in-context loss $f(P,Q)$ on the restricted parameter space defined by $Q \in \Qds$.
+\end{theorem}
+
+
+
+
+\begin{proof}
+
+    The in-context loss $f(P,Q)=f(\tb{b},A)$ is lower bounded by $f_{\textup{low}}(\tb{b},A)$ via Corollary \ref{cor:lowerboundeigenval}.
+    Let $A=U\Lambda U^\top$ be an eigendecomposition. Then by Corollary~\ref{cor:floweq} and Lemma~\ref{lem:losslowerminimizer}, the loss lower bound $f_\low(\tb{b},A)$ has the same minimizers as
+    \begin{align*}
+        \tilde{f}_\low(\tb{b},A)=\tilde{f}_\low(\tilde{\Lambda })=\kappa\cdot\operatorname{Tr}(\tilde{\Lambda }^2)+\rho\cdot \operatorname{Tr}(\tilde{\Lambda }),
+    \end{align*}
+    where we write
+    \begin{align*}
+        \kappa=\frac{2(\alpha^2+\beta^2)(d+2)+(\alpha+\beta)^2(n-1)}{4n}\geq0, \quad \rho =\alpha+\beta,
+    \end{align*}
+    and $\tilde{\Lambda }=b_1\Lambda $. First, we notice $\operatorname{Tr} (\tilde{\Lambda })=\operatorname{Tr}(Ub_1AU^\top)=\operatorname{Tr}(b_1AU^\top U)=\operatorname{Tr}(b_1A)$ and similarly $\operatorname{Tr}(\tilde{\Lambda }^2)=\operatorname{Tr}((b_1A)^2).$ Using the Frobenius inner product $\langle M_1, M_2\rangle_F=\operatorname{Tr}(M_1^\top M_2)$, it is $\operatorname{Tr}((b_1A)^2)=\|b_1A\|_F^2$ and $\operatorname{Tr}(b_1A)=\langle I_d,b_1A\rangle_F$, and thus by completing the square
+    \begin{align}
+        \tilde{f}_\low(\tb{b},A)=\tilde{f}_\low(\tilde{\Lambda})&=\kappa  \|b_1A\|_F^2+\rho \langle I_d,b_1A\rangle_F \nonumber
+        \\&=\kappa\big\|b_1A +\frac{\rho}{2\kappa} I_d\big\|_F^2-\frac{\rho^2}{4\kappa}\|I_d\|_F^2. \label{eq:quadratic_in_bA}
+    \end{align}
+    As the second term is constant, this is minimized by $(b_1A)^*=-\tfrac{\rho}{2\kappa}I_d$ or
+    \begin{align*}
+        A^*=-\frac{1}{b_1^*}\frac{\rho}{2\kappa}I_d=-\frac{1}{b_1^*}\frac{2n(\alpha+\beta)}{2(\alpha^2+\beta^2)(d+2)+(\alpha+\beta)^2(n-1)}\cdot I_d,\quad b_1^*\neq 0.
+    \end{align*}
+    Choosing $\tb{b}^{*\top}=(\tb{b}_0^{*\top}, b_1^*)=(\tb{0}^\top,b_1^*)$ and $A^*$ as above, then by Corollary~\ref{cor:iclossab} the in-context loss is
+    \begin{align*}
+        f(\tb{b}^*,A^*)=
+        \E\bigg[\Big(\frac{1}{n}  \sum_{i=1}^{n} b_1^* \tb{w}^{*\top} \tb{x}^{(i)}\,\sigma\big(\tb{x}^{(i)\top}A^*\,\tb{x}^{(n+1)}\big) + \tb{w}^{*\top} \tb{x}^{(n+1)} \Big)^2\bigg].
+    \end{align*}
+    As $A^*$ is diagonal, we may choose an eigendecomposition $A^*=I_d\Lambda^* I_d$, so that $\Lambda^*=A^*$. Using this in Corollary~\ref{cor:lowerboundeigenval} yields
+    \begin{align*}
+        f_\text{low}(\tb{b}^*, A^*)=\E \bigg[ \Big(
+        \frac{1}{n}\,  \sum_{i=1}^{n} b_1^* \tb{w}^{*\top}
+        \tb{x}^{(i)}\,\sigma\bigl(\tb{x}^{(i)\top}A^*  \tb{x}^{(n+1)}\bigr)+ 
+        \tb{w}^{*\top}  \tb{x}^{(n+1)} \Big)^2\bigg].
+    \end{align*}
+    
+    Thus, setting $\tb{b}^*_0=\tb{0}$ ensures $f(\tb{b}^*,A^*)$ equals its lower bound $f_{\textup{low}}(b_1^*,\Lambda^*)$. The minimiser $A^* = -\frac{1}{b_1^*}\frac{\rho}{2\kappa}I_d$ for $f_{\textup{low}}$ is thus also a minimiser for $f(\tb{b},A)$ given $Q \in \Qds$. With $\gamma\coloneqq -b_1^*$, this yields the stated forms for $P^*$ and $Q^*$.
+\end{proof}
+
+\begin{remark}
+\label{rem:special_case_minimisers}
+Notably, the optimal $A^*$ derived in Theorem \ref{thm:main_minimiser_theorem} recovers existing results. For linear attention ($\alpha=\beta=1$), $A^* = \frac{n}{\gamma(d+n+1)}I_d$, and for ReLU activation ($\alpha=0, \beta=1$), $A^* = \frac{2n}{\gamma(2d+n+3)}I_d$. These align with findings by \citet{Ahn2023aTransformersLearnImplement} and (for the linear case) \citet{vonOswald2023TransformersLearnInContext}.
+\end{remark}
+
+
+\subsection{Interpretation and Synthesis of the 1-Layer Minimiser}
+\label{subsec:discussion_synthesis_minimiser}
+
+Having characterised a minimiser of the in-context loss for a 1-layer $\ALUab$-Transformer in Theorem \ref{thm:main_minimiser_theorem}, we now explore the implications of this result and synthesise it with the iterative GD perspective developed in Section \ref{sec:iterative_updates_alu}.
+
+Crucially, Theorem \ref{thm:main_minimiser_theorem} and Corollary \ref{cor:unconditional_first_step_gd} reveal that an optimally configured 1-layer $\ALUab$-Transformer directly implements one step of GD on the query-adaptive WMSE loss $\Lo_{\textup{query}}(\tb{w},a)$ \eqref{eq:L_query_definition_GENERAL_a_precise_iterative}.
+
+Specifically, consider a 1-layer $\ALUab$-Transformer, $\TF_1^\sigma$, with $\sigma=\ALUab$ such that $\alpha+\beta>0$ and parameters
+\begin{align}
+    P = \begin{pmatrix} 0_{d \times d} & \tb{0}\\ \tb{0}^\top & -1 \end{pmatrix}, \quad\! 
+    Q = \begin{pmatrix}
+        c\cdot I_d & \tb{0}\\ \tb{0}^\top & 0
+    \end{pmatrix}
+    ,\quad \!c=\tfrac{2n(\alpha+\beta)}{2(\alpha^2+\beta^2)(d+2)+(\alpha+\beta)^2(n-1)}>0.
+    \label{eq:specific_minimiser_PQ_synthesis_concise}
+\end{align}
+These parameters $(P, Q)$ minimise the in-context loss $f(P,Q)$ by Theorem~\ref{thm:main_minimiser_theorem}.
+Given a prompt matrix $Z_0$, it is (using $y_0^{(n+1)}=0$)
+\begin{align*}
+    \TF_1^\sigma(Z_0)=-y_1^{(n+1)}=-\big(y_1^{(n+1)}+y_0^{(n+1)}\big)=-\Delta y_0^{(n+1)},
+\end{align*}
+and thus by Corollary \ref{cor:unconditional_first_step_gd}
+\begin{align*}
+    \TF_1^\sigma(Z_0)=\tb{x}^{(n+1)\top}_0\big(-c\cdot\nabla_{\tb{w}}\Lo_\textup{query}(\tb{w}_0)\big),
+\end{align*}
+where $\Lo_\textup{query}$ as in \eqref{eq:L_query_definition_GENERAL_a_precise_iterative}. Given our convention $\tb{w}=\tb{0}$ this is exactly the prediction that evaluating the query after performing a single step of GD with step size $c$ would yield.
+
+
+Below, we discuss several further implications and interpretations arising from our analysis of the 1-layer minimiser:
+
+
+
+\paragraph{Learned Isotropy and Data Covariance.}
+The optimal $A^*=c\cdot I_d$ block within $Q^*$ is isotropic. This learned uniformity across covariates appears sensible given our assumption of i.i.d. $\mathcal{N}(0,I_d)$ input covariates, which lack inherent directional bias for the model to exploit with a more complex $A^*$. This finding for isotropic data contrasts with the linear attention case under a general data covariance $\Sigma$, where \citet{Ahn2023aTransformersLearnImplement} demonstrate that the optimal $A$-block approximates the concentration matrix $\Sigma^{-1}$. This approximation suggests the Transformer learns to perform updates akin to Natural Gradient Descent \citep{Amari1998NaturalGradientWorks}, using the inverse data covariance as a preconditioner to align steps with the underlying geometry of the data distribution. Investigating if and how $\ALUab$-Transformers learn similar adaptive, potentially data-dependent, preconditioning under general covariance $\Sigma$ remains a pertinent question for future investigation.
+
+
+
+\paragraph{ALU Parameters and Optimisation Dynamics.}
+The $\ALUab$ parameters $\alpha, \beta$ critically determine the optimal structure of $P^*$ and $Q^*$ and thus the nature of the learned optimisation step. Provided $\alpha, \beta$ are not both zero, the objective function $\tilde{f}_{\textup{low}}(\tilde{\Lambda})$ is strictly convex in $(b_1A)$ \eqref{eq:quadratic_in_bA}, ensuring a unique optimal $(b_1A)^*$.
+A key insight is the adaptability of the learned mechanism: even if choices of $\alpha+ \beta<0$ imply negative $c$ in \eqref{eq:minimiser_form_theorem_explicit} and thus, by Corollary~\ref{cor:unconditional_first_step_gd}, negative step size $\eta=-(-\gamma)\cdot \frac{c}{\gamma}<0$ (i.e. gradient \emph{ascent}) in \eqref{eq:GD_interpretation},
+\begin{align*}
+    \tb{x}_0^{(n+1)\top}(\tb{w}_{1}-\tb{w}_0) =\tb{x}^{(n+1)\top}_{0}\big(- \eta\cdot \nabla_{\tb{w}} \Lo_{\textup{query}}(\tb{w}_{0},c)\big),
+\end{align*}
+such a choice of parameters effectively also flips the signs of the \emph{expected scaling} in $\Lo_\textup{query}$ to $\tfrac{\alpha+\beta}{2}<0$, thus making this gradient ascent over a `negative' loss: gradient descent.
+However, if $\alpha+\beta=0$ (e.g., for an $\ALUab$ with $\alpha=-1, \beta=1$), then $c=0$, leading to $A^*=0_{d \times d}$. This occurs because the average effective linear response of the activation $\sigma$ becomes zero, rendering the score-based feature interaction ineffective. Consequently, this implies no GD step via $A^*$ and no learning from prompt example features through this mechanism.
+
+
+\paragraph{Analytical Constraints.}
+Our theoretical minimiser was derived under a symmetric $A$ constraint ($Q \in \mathcal{Q}_{d \times d}^{\text{sym}}$) for analytical tractability. Encouragingly, experimental results (Chapter \ref{ch:experiments}) suggest that Transformers often learn nearly isotropic (and thus symmetric) $A^*$ even without this restriction, indicating our theory may capture a general learning preference.
+
+
+
+\paragraph{Weighted MSE and Multi-Layer Dynamics.}
+The finding that a 1-layer $\ALUab$-Transformer executes a GD step on a query-adaptive WMSE loss links its behaviour to Weighted Least Squares (WLS). Here, the ALU parameters and query dynamically influence the $c_i$ weights in $\Lo_{\textup{query}}$, revealing a sophisticated learned strategy and strengthening the idea that Transformers can implicitly apply complex optimisation techniques.
+While this GD correspondence is robust for the initial layer, its extension to deeper layers hinges on Assumption \ref{asm:consistency_condition} (for $\ell > 0$). A significant divergence between $\alpha$ and $\beta$ might cause the Transformer's internal states to increasingly deviate from those presumed by the Consistency Condition. This could result in more intricate learned dynamics in multi-layer models, potentially transcending simple iterative GD on a fixed form of $\Lo_{\textup{query}}$.
+
+
+
+
+
+\section{Justification for the ALU}
+\label{subsec:why-alu}
+
+In the proof of Lemma~\ref{lem:losslowerminimizer} our use of Stein’s
+lemma~\eqref{eq:Stein} required the \(\sigma\) to satisfy, for
+almost every \(t\in\R\),
+\begin{align}
+  \sigma'(t)+\sigma'(-t)        &= c_{1},                  \tag{P1}\label{eq:P1}\\
+  \sigma(t)^{2}+\sigma(-t)^{2}  &= c_{2}\,t^{2},            \tag{P2}\label{eq:P2}
+\end{align}
+with constants \(c_{1},c_{2}\ge0\). The next proposition shows that
+\eqref{eq:P1}–\eqref{eq:P2}, together with the mild assumption for \(\sigma\) to be continuous everywhere and differentiable almost everywhere,
+force $\sigma\in\ALU$. Thus, the \(\ALU\)
+family is not merely a modelling convenience but an analytic necessity of our proof technique.
+
+\begin{proposition}[Admissible Activations]
+\label{prop:pos-hom}
+Let \(\sigma:\R\rightarrow\R\) be continuous and differentiable almost everywhere.
+If \eqref{eq:P1} and \eqref{eq:P2} hold for almost every \(t\), then $\sigma\in\ALU$:
+\[
+  \sigma(t)=
+  \begin{cases}
+     \beta\,t,& t\ge 0,\\
+     \alpha\,t,& t< 0,
+  \end{cases}
+  \qquad
+  \alpha+\beta=c_{1},
+  \quad
+  \alpha^{2}+\beta^{2}=c_{2}.
+\]
+\end{proposition}
+
+\begin{proof}
+\noindent\textbf{Step 1: Positive/negative branches.}
+For \(t\ge0\), set
+\begin{equation*}
+  u(t)=\sigma(t),
+  \qquad
+  v(t)=\sigma(-t).
+\end{equation*}
+Continuity of \(\sigma\) and \eqref{eq:P2} at \(t=0\) imply
+\(\sigma(0)=0\), so \(u(0)=v(0)=0\).  On \((0,\infty)\), each of \(u,v\)
+is continuous and a.e.\ differentiable.
+
+\noindent\textbf{Step 2: Sum‐and‐difference identities.}
+On \((0,\infty)\) a.e.\ we have
+\begin{align}
+  u'(t)-v'(t)
+  &= \sigma'(t)+\sigma'(-t)
+  = c_{1}, 
+  \label{eq:uvdiff}\\
+  u(t)^{2}+v(t)^{2}
+  &= c_{2}\,t^{2}.
+  \label{eq:uvsum}
+\end{align}
+Integrating \eqref{eq:uvdiff} from \(0\) to \(t\) (using \(u(0)=v(0)=0\))
+yields
+\begin{equation}\label{eq:uvdiff-solved}
+  u(t)-v(t)=c_{1}\,t.
+\end{equation}
+Meanwhile,
+\[
+  (u+v)^{2}
+  = u^{2}+2uv+v^{2}
+  = (u-v)^{2}+4\,uv,
+\]
+so from \eqref{eq:uvsum} and \eqref{eq:uvdiff-solved} we get
+\begin{gather*}
+  4\,u\,v
+  = 2(u^{2}+v^{2}) - 2(u-v)^{2}
+  = 2c_{2}\,t^{2} - 2c_{1}^{2}\,t^{2}
+  = 2\,(c_{2}-c_{1}^{2})\,t^{2},\\
+  (u+v)^{2}
+  = c_{1}^{2}t^{2} + 2\,(c_{2}-c_{1}^{2})\,t^{2}
+  = (2c_{2}-c_{1}^{2})\,t^{2}.
+\end{gather*}
+Set
+\begin{equation*}
+  k = \sqrt{2c_{2}-c_{1}^{2}}\ge0.
+\end{equation*}
+By continuity of \(u+v\), there is a fixed sign \(\epsilon\in\{+1,-1\}\)
+so that
+\begin{equation}\label{eq:uvsum-solved}
+  u(t)+v(t)=\epsilon\,k\,t
+  \quad\forall t>0.
+\end{equation}
+
+\noindent\textbf{Step 3: Solving for \(\sigma\).}
+Combining \eqref{eq:uvdiff-solved} and \eqref{eq:uvsum-solved} gives
+\[
+u(t)=\tfrac12\bigl(c_1+\epsilon\,k\bigr)\,t,
+\quad
+v(t)=\tfrac12\bigl(-c_1+\epsilon\,k\bigr)\,t.
+\]
+Define
+\(
+\beta=\tfrac{c_1+\epsilon\,k}2
+\)
+and
+\(
+\alpha=\tfrac{c_1-\epsilon\,k}2
+\).
+Then for \(t>0\),
+\(\sigma(t)=u(t)=\beta\,t\), and for \(t<0\),
+\(\sigma(t)=v(-t)=\alpha\,t\).  By construction
+\(\alpha+\beta=c_{1}\), \(\alpha^{2}+\beta^{2}=c_{2}\).  This completes the proof.
+\end{proof}
+
+
+Proposition~\ref{prop:pos-hom} shows that the two algebraic conditions
+\eqref{eq:P1} and \eqref{eq:P2} already characterize the \(\ALU\) activations.  Hence no other activation can
+satisfy both identities, and our use of Stein’s lemma necessarily
+restricts the analysis to the \(\ALU\) family.
+
+
+
+
+
+
+\chapter{Numerical Experiments}
+\label{ch:experiments}
+
+This chapter empirically validates the theoretical claims of Chapter \ref{ch:main_results}. We first test if 1-layer $\ALUab$-Transformer parameters converge to theoretically predicted loss-minimising structures (Section \ref{sec:exp_1_layer_minimiser_validation}). We then examine how closely both 1-layer and multi-layer $\ALUab$-Transformers emulate GD on a query-adaptive WMSE loss (Section \ref{sec:exp_gd_correspondence}).
+
+\section{Experimental Setup}
+\label{sec:exp_setup}
+
+Experiments employ input covariates $\tb{x}^{(i)} \in \R^5$ and ground-truth weights $\tb{w}^* \in \R^5$ drawn from $\mathcal{N}(0,I_5)$, forming $n=20$ example prompt matrices $Z_0 \in \R^{6 \times 21}$ (Definition \ref{def:prompt_matrix}). We test 1-layer and 3-layer $\ALUab$-Transformers across various $(\alpha,\beta)$ settings, trained with Adam \citep{kingma2014adam} (learning rate $0.001$) on the in-context loss (Definition \ref{def:ic_loss_revised_2}). All metrics are means over 3 random seeds, with final values reflecting converged model characteristics.
+
+Two GD baselines offer comparison. \emph{Optimal $\mathcal{L}_{\text{query}}$-GD} (denoted $\mathcal{L}_{\text{q}}^*\text{-}\!\operatorname{GD}_\ell$ for $\ell$ steps of GD with $\tb{w}_0=\tb{0}$) uses the WMSE $\mathcal{L}_{\text{query}}(\tb{w}, a_{\ell})$ (Equation \ref{eq:L_query_definition_GENERAL_a_precise_iterative}), where $a_{\ell}$ (defining loss weights) is derived from the Transformer's $Q_{\ell-1}$ $A$-block trace. An optimal effective learning rate $\eta_{\ell}^*$ is found via line search per step $\ell$. \emph{Optimal Std-GD} ($\operatorname{Std}^*\!\!\text{-}\!\operatorname{GD}_\ell$) similarly uses per-step line-searched rates $\eta_{std,\ell}^*$ for the standard unweighted MSE loss.
+
+
+
+\section{Validation of the 1-Layer Loss Minimiser}
+\label{sec:exp_1_layer_minimiser_validation}
+
+We first investigate whether the learned parameters of a 1-layer $\ALUab$-Transformer converge to the structures predicted by Theorem \ref{thm:main_minimiser_theorem}.
+This therem posits that, for $Q \in \Qds$, parameters of the form
+\begin{align}
+    P_\text{th} = \begin{pmatrix} P_{11} & \tb{p}_{12}\\ \tb{0}^\top & -\gamma \end{pmatrix}, \quad 
+    Q_\text{th} = \frac{1}{\gamma_{obs}}\begin{pmatrix}
+        c_\text{th}\cdot I_d & \tb{a}\\ \tb{0}^\top & 0
+    \end{pmatrix}, \label{eq:thm_minimiser_forms_exp}
+\end{align}
+with $c_\textup{th}$ as in \ref{eq:minimiser_form_theorem_explicit}, minimise the in-contex loss.
+Our preliminary experiments suggest that $P_{11}$, $\tb{p}_{12}$, and $\tb{a}$ remain effectively negligible. We therefore set these parameters to zero in \eqref{eq:thm_minimiser_forms_exp}, thereby simultaneously empirically validating the sparse parameterization assumption introduced in Section~\ref{sec:iterative_updates_alu}:
+we track the relative TargetForm-Error (TFErr) of learned $P_0,Q_0$:
+\begin{align*}
+    P\operatorname{-TFErr}\coloneqq \frac{\|P_0-P_{\textup{th}}\|_F}{\max(\epsilon,\|P_{\textup{th}}|_F)},
+    \quad 
+    Q\operatorname{-TFErr}\coloneqq \frac{\|Q_0-Q_{\textup{th}}\|_F}{\max(\epsilon, \|Q_{\textup{th}}|_F)}
+\end{align*}
+where we use $\gamma=[P_0]_{d+1,d+1}$ and $\epsilon=10^{-8}$ for stability.
+
+
+Figure \ref{fig:param_conv_1layer_tferr} illustrates the convergence of the learned 1-layer parameters $P_0$ and $Q_0$ towards their target forms $P_\text{th}$ and $Q_\text{th}$ across diverse $\ALUab$ configurations.
+For all tested $\ALU$s, including Linear and ReLU settings, both $P\operatorname{-TFErr}$ and $Q\operatorname{-TFErr}$ rapidly diminish towards zero, demonstrating robust convergence to the theoretically predicted structures. Notably, the $\ALU_{-0.9}^1$ configuration, which allows almost no linear signal to pass through in expectation, still exhibits effective convergence to the theoretical optimisers.
+
+\begin{figure}[htbp]
+  \centering
+  \hspace*{-0.12\linewidth}
+  \begin{subfigure}[t]{0.4\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+        title={(a) $P$-TFErr for $P_0$},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        xmin=-100,
+        xmax=1600,
+        ymax=3,
+        ylabel={$P$-TFErr},
+        grid=major,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=0.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Step},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=north east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/P-sparse.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}\hspace{0.095\linewidth}%
+  \begin{subfigure}[t]{0.4\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+        title={(b) $Q$-TFErr for $Q_0$},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        xmax=1600,
+        ylabel={$Q$-TFErr},
+        grid=major,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=0.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Step},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=north east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=1},
+      ]
+        \input{Plots/Q-sparse.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}
+  \caption{Convergence of learned parameters $P_0$ and $Q_0$ in a 1-layer $\ALUab$-Transformer to their theoretically predicted target forms \eqref{eq:thm_minimiser_forms_exp}}
+  \label{fig:param_conv_1layer_tferr}
+\end{figure}
+
+The convergence to these target forms, where blocks theoretically arbitrary under Theorem \ref{thm:main_minimiser_theorem} (and zeroed in $P_\text{th}, Q_\text{th}$) also remain small, supports the reasonableness of the sparse parameterisation assumed for iterative dynamics (Section \ref{sec:iterative_updates_alu}). These arbitrary blocks receive no gradient signal as they do not influence the 1-layer loss (Corollary \ref{cor:iclossab}), thus remaining near their typically small initial values.
+
+Overall, this strong empirical alignment with Theorem \ref{thm:main_minimiser_theorem} across multiple ALUs suggests these specific sparse structures are stable attractors. The consistent emergence of an isotropic $A_0$-block, even without an explicit symmetry constraint during training, hints that this isotropic solution is a robust, potentially more general, optimum for the 1-layer in-context loss.
+
+
+
+\section{In-Context Learning as Gradient Descent}
+\label{sec:exp_gd_correspondence}
+
+Having established that 1-layer $\ALUab$-Transformers learn parameters consistent with theoretical minimisers, we now investigate the functional correspondence between the Transformer's forward pass and GD.
+
+\subsection{The Single-Layer Case: Unconditional GD Step}
+\label{subsec:exp_1_layer_gd_corr}
+
+For a 1-layer $\ALUab$-Transformer, Corollary \ref{cor:unconditional_first_step_gd} provides an unconditional theoretical link: its prediction corresponds to performing a single GD step on $\mathcal{L}_{\text{query}}(\tb{w}, a_0)$ starting from $\tb{w}_{0}=\tb{0}$. To empirically validate this functional equivalence, we compare the Transformer against a single step of $\GDq_1$ and $\GDs_1$.
+
+A key metric for this comparison is the \emph{Cosine Similarity between Sensitivities} (denoted $\operatorname{CS}$), inspired by \citet{vonOswald2023TransformersLearnInContext}. The sensitivity of a model's prediction with respect to the query input $\tb{x}_0^{(n+1)}$ represents the local linear mapping applied to the query.
+For the Transformer, let $\tb{w}_\ell^{\TF} \coloneqq \frac{\partial}{\partial \tb{x}_0^{(n+1)}} \TF_1^\sigma(Z_0)$, and for a GD baseline, let $\tb{w}_0^{\operatorname{GD}} \coloneqq \frac{\partial}{\partial \tb{x}_0^{(n+1)}} y_{\operatorname{GD}_\ell}(Z_0)$ obtained by a single step of GD with $\GDq_1$ or $\GDs_1$. The CS is then:
+\begin{align}
+    \text{CS}(\tb{w}_0^{\TF}, \tb{w}_0^{\operatorname{GD}}) \coloneqq \frac{\tb{w}_0^{\TF} \cdot \tb{w}_0^{\operatorname{GD}}}{\|\tb{w}_0^{\TF}\|_2 \cdot\|\tb{w}_0^{\operatorname{GD}}\|_2 + \epsilon},
+    \label{eq:cosine_similarity_metric_sens} % new label
+\end{align}
+where $\epsilon=10^{-8}$ ensures numerical stability. A `CS` value approaching 1 indicates near-perfect alignment of the effective learned weight vectors.
+
+
+
+Figure \ref{fig:cosine_similarity_1layer} presents the evolution of this CS during training for four representative $\ALUab$ configurations: Linear, ReLU, $\text{ALU}_3^1$, and $\text{ALU}_{-0.9}^1$.
+Across most configurations (Panels a-c), the Transformer's learned sensitivity vector rapidly achieves near-perfect functional alignment with that of a single step of $\GDq_1$. This alignment is also typically high, though slightly lower, when compared against $\GDs_1$. 
+The $\text{ALU}_{-0.9}^1$ case (Panel d) highlights the specificity: alignment with $\GDq_1$ remains high, whereas CS with $\GDs_1$ is markedly lower. While the overall CS for $\text{ALU}_{-0.9}^1$ with $\GDq_1$ is somewhat reduced compared to other ALUs, potentially due to optimisation challenges in this specific parameter regime, these results broadly support the claim that the 1-layer Transformer primarily emulates GD-like behaviour on the query-adaptive loss $\mathcal{L}_{\text{query}}$.
+
+\begin{figure}[htbp]
+  \centering
+  \hspace*{-0.04\linewidth}
+  \begin{subfigure}[t]{0.2\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+        title={(a) Linear},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        xmin=-100,
+        xmax=1600,
+        ymin=-0.1,
+        ytick={0,0.2,0.4,0.6,0.8,1},
+        ymax=1.1,
+        ylabel={CS},
+        grid=major,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=0.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Step},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=south east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/1L_cosine_linear.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}\hspace{0.095\linewidth}%
+  \begin{subfigure}[t]{0.2\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+        title={(b) ReLU},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        xmin=-100,
+        xmax=1600,
+        ymin=-0.1,
+        ytick={0,0.2,0.4,0.6,0.8,1},
+        ymax=1.1,
+        yticklabels={},
+        grid=major,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=0.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Step},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=south east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/1L_cosine_relu.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}\hspace{0.025\linewidth}%
+  \begin{subfigure}[t]{0.2\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+        title={(c) $\ALU_3^1$},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        xmin=-100,
+        xmax=1600,
+        ytick={0,0.2,0.4,0.6,0.8,1},
+        ymin=-0.1,
+        ymax=1.1,
+        yticklabels={},
+        grid=major,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=0.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Step},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=south east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/1L_cosine_a3_b1.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}\hspace{0.025\linewidth}%
+  \begin{subfigure}[t]{0.2\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+        title={(c) $\ALU_{-0.9}^1$},
+        title style={align=center, font=\footnotesize, yshift=0pt},
+        scale only axis,
+        width=\linewidth,
+        xmin=-100,
+        xmax=1600,
+        ytick={0,0.2,0.4,0.6,0.8,1},
+        ymin=-0.1,
+        ymax=1.1,
+        yticklabels={},
+        grid=major,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=0.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Step},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=outer east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \tiny if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1,
+          at={(0.32,0.5)},
+           anchor=west
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/1L_cosine_a-0.9_b1.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}
+  \caption{1-Layer $\ALUab$-Transformer sensitivity alignment: $\operatorname{CS}$ with single-step $\GDq_1$ and $\GDs_1$. For the linear ALU (a), $\GDq_1$ and $\GDs_1$ are functionally identical.}
+  \label{fig:cosine_similarity_1layer}
+\end{figure}
+
+
+The quantitative results in Table \ref{tab:perf_align_1layer} further reinforce this functional alignment. For most $\ALUab$ configurations, small Root Mean Squared Error (RMSE) values (typically $\approx 0.03-0.06$) between Transformer and single-step $\GDq_1$ predictions indicate an excellent prediction match. Furthermore, their final CS values are also very high (mostly $>0.99$), confirming strong alignment of effective learned weight vectors. As expected, linear and $\ALU_{-1}^{-1}$ configurations perform identically, achieving an In-Context Loss (IC-Loss) comparable to the Std$^*$-GD baseline.
+
+\begin{table}[htbp!]
+    \centering
+    \renewcommand{\arraystretch}{1.2}
+    \caption{Final 1-layer performance and alignment metrics. RMSE and CS are against $\GDq_1$. Reference $\GDs_1$ ICL: $1.1549$.}
+    \label{tab:perf_align_1layer}
+    \begin{tabular}{lcccc}
+        \toprule
+        Activation & IC-Loss TF & IC-Loss $\GDq_1$ & RMSE & CS \\
+        \midrule
+        Linear & \textbf{1.1557} & \textbf{1.1549} & 0.0380 & \textbf{0.9999} \\ 
+        ReLU & 1.9783 & 1.9769 & 0.0405 & 0.9985 \\
+        $\ALU_{0.1}^1$ & 1.7479 & 1.7466 & \textbf{0.0348} & 0.9991 \\
+        $\ALU_{3}^{1}$ & 1.3974 & 1.3975 & 0.0597 & 0.9995 \\
+        $\ALU_{-3}^{1}$ & 3.1509 & 3.1500 & 0.0358 & 0.9911 \\
+        $\ALU_{-1}^{-1}$ & \textbf{1.1557} & \textbf{1.1549} & 0.0380 & \textbf{0.9999} \\
+        $\ALU_{-0.9}^{1}$ & 4.9631 & 4.9615 & 0.0375 & 0.9456 \\
+        Softmax & 3.0226 &  --- & 1.4351\textsuperscript{*} & 0.6782\textsuperscript{*} \\ 
+        \bottomrule
+    \end{tabular}
+    \par % Add this to allow text/footnotes below the tabular environment but within the table float
+    \footnotesize{\textsuperscript{*}(For Softmax, RMSE and CS are reported against $\GDs_1$).}
+\end{table}
+
+The $\ALU_{-0.9}^1$ configuration is noteworthy: while its sensitivity vector maintains reasonably high alignment (CS $\approx 0.95$) with $\GDq_1$ despite its signal-attenuating non-linearity, its ICL of $4.96$ is poor, comparable to a naive zero-prediction baseline (expected ICL $\mathbb{E} [(\tb{w}^{*\top}\tb{x}^{(n+1)})^2]=d=5$). This suggests ineffective learning for this specific ALU despite some directional correspondence.
+Softmax attention, included for as a baseline in Table \ref{tab:perf_align_1layer}, exhibits learning dynamics and performance characteristics distinct from the ALU-emulated WMSE-GD, consistent with analyses in related work \citep{collins2024incontext}.
+
+Collectively, the 1-layer results from Figure \ref{fig:cosine_similarity_1layer} and Table \ref{tab:perf_align_1layer} strongly support the hypothesis that $\ALUab$-Transformers learn to execute a functional equivalent of a single, optimally-parametrised GD step on the query-adaptive $\mathcal{L}_{\text{query}}$.
+
+
+
+
+
+
+
+\subsection{The Multi-Layer Case: Iterative Dynamics}
+\label{subsec:exp_multi_layer_gd_corr}
+
+
+We now examine if the 1-layer GD correspondence extends to an iterative process in 3-layer $\ALUab$-Transformers. Central to this is the Consistency Condition (Assumption \ref{asm:consistency_condition}), which posits a single implicit weight $\tb{w}_\ell$ at each layer $\ell$ can explain all internal response transformations from their initial values.
+To assess this, we define the \emph{Relative Consistency Error} (RCE) at layer $\ell$ as the minimised squared L2 norm of residuals when fitting a single $\tb{w}_\ell$ to explain all $(n+1)$ response changes $(y_0^{(j)} - y_\ell^{(j)})$, normalised by the squared L2 norm of these changes:
+\begin{align*}
+    \text{RCE}_\ell \coloneqq \min_{\tb{w} \in \R^d} \frac{\sum_{j=1}^{n+1} ((y_0^{(j)} - y_\ell^{(j)}) - \tb{w}^\top \tb{x}_0^{(j)})^2}{\sum_{j=1}^{n+1} (y_0^{(j)} - y_\ell^{(j)})^2 + \epsilon}.
+\end{align*}
+A small $\text{RCE}_\ell$ indicates strong adherence to the Consistency Condition.
+
+\begin{figure}[htbp]
+  \centering
+  \hspace*{-0.07\linewidth}
+  \begin{subfigure}[t]{0.19\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+      title={(a) Linear},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        ylabel={RCE},
+        grid=major,
+        ymin=-0.02,
+        ymax=0.17,
+        xmin=0.7,
+        xmax=3.3,
+        y tick label style={
+          /pgf/number format/fixed,
+          /pgf/number format/fixed zerofill,
+          /pgf/number format/precision=2
+        },
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=1.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        scaled y ticks=false,
+        xlabel={Layer},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=south east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/consistency_linear.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}\hspace{0.104\linewidth}%
+  \begin{subfigure}[t]{0.19\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+        title={(b) ReLU},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        grid=major,
+        yticklabels={},
+        ymin=-0.02,
+        ymax=0.17,
+        xmin=0.7,
+        xmax=3.3,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=1.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Layer},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=south east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/consistency_relu.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}\hspace{0.025\linewidth}%
+  \begin{subfigure}[t]{0.19\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+      title={(c) $\ALU_{1}^3$},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        yticklabels={},
+        ymin=-0.02,
+        ymax=0.17,
+        xmin=0.7,
+        xmax=3.3,
+        scaled y ticks=false,
+        grid=major,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=1.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Layer},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=south east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/consistency_a3_b1.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}\hspace{0.025\linewidth}%
+  \begin{subfigure}[t]{0.19\linewidth}
+    \begin{tikzpicture}
+      \begin{axis}[
+      title={(d) $\ALU_{-0.9}^1$},
+        title style={align=center, font=\footnotesize, yshift=-2pt},
+        scale only axis,
+        width=\linewidth,
+        grid=major,
+        xmin=0.7,
+        xmax=3.3,
+        ymin=-0.02,
+        ymax=0.55,
+        cycle list name=my colors,
+        every axis plot/.append style={mark=*,mark size=1.0pt,semithick},
+        tick label style={font=\footnotesize},
+        xlabel style={font=\footnotesize},
+        ylabel style={font=\footnotesize},
+        xlabel={Layer},
+        xlabel style={font=\footnotesize, yshift=0pt},  % scriptsize font, nudge it up
+        xticklabel style={font=\footnotesize},
+        legend pos=south east,
+        legend columns=1,                    % two columns instead of one
+        column sep=0pt,                      % less horizontal gap between cols
+        legend cell align=left,
+        legend style={
+          font=\footnotesize,                  % or \footnotesize if you dare
+          nodes={scale=0.7,transform shape}, % shrink everything inside
+          inner sep=1pt,                     % tighter padding
+          fill=white, fill opacity=1,
+          draw=black, draw opacity=1
+        }, % ← absolute height
+        legend image post style={xscale=0.5,yscale=0.6},
+      ]
+        \input{Plots/consistency_a-0.9_b1.tikz}
+      \end{axis}
+    \end{tikzpicture}
+  \end{subfigure}
+  \caption{Layer-wise RCE$_\ell$ in trained 3-layer $\ALUab$-Transformers.}
+  \label{fig:multi_layer_consistency}
+\end{figure}
+
+Figure \ref{fig:multi_layer_consistency} displays the $\operatorname{RCE}_\ell$ across layers $\ell \in \{1,2,3\}$ for trained 3-layer $\ALUab$-Transformers. The Consistency Condition, evaluated by $\operatorname{RCE}_\ell$, is particularly critical for layers $\ell=1$ and $\ell=2$, as it underpins the interpretation of the subsequent layer's update as principled GD; RCE at the final layer $\ell=3$ primarily reflects the concluding state of consistency.
+
+As theoretically anticipated, the Linear ALU (a) exhibits near-perfect consistency at all layers. Both ReLU (b) and $\text{ALU}_3^1$ (c) also demonstrate strong and improving consistency with depth, with RCE$_\ell$ decreasing to very low values by layer 3. This suggests these non-linear configurations can learn internal representations that become increasingly consistent with an iterative, single-weight update process. 
+The strongly non-linear $\text{ALU}_{-0.9}^1$ (d), however, exhibits poorer consistency (higher $\operatorname{RCE}_\ell$), likely due to its activation's difficulty in upholding the linear relationships underpinning the Consistency Condition.
+
+
+\begin{table}[htbp!]
+    \centering
+    \renewcommand{\arraystretch}{1.2}
+    \caption{Final 3-layer performance and alignment metrics. RMSE and CS are against $\GDq_3$. Reference $\GDs_3$ ICL: $0.264$.}
+    \label{tab:perf_align_l3}
+    \begin{tabular}{lcccc}
+        \toprule
+        Activation & IC-Loss TF & IC-Loss $\GDq_3$ & RMSE & CS \\
+        \midrule
+        Linear & \textbf{0.001} & \textbf{0.264} & 0.515 & \textbf{0.9828} \\ 
+        ReLU & 0.247 & 0.491 & 0.588 & 0.9590 \\
+        $\ALU_{0.1}^1$ & 0.111 & 0.354 & 0.541 & 0.9729 \\
+        $\ALU_{3}^{1}$ & 0.045 & 0.271 & \textbf{0.506} & 0.9810 \\
+        $\ALU_{-3}^{1}$ & 1.281 & 2.364 & 1.141 & 0.8138 \\
+        $\ALU_{-1}^{-1}$ & \textbf{0.001} & \textbf{0.264} & 0.515 & \textbf{0.9828} \\
+        $\ALU_{-0.9}^{1}$ & 3.239 & 4.721 & 1.136 & 0.1306 \\
+        Softmax & 0.665 &  --- & 0.702\textsuperscript{*} & 0.8970\textsuperscript{*} \\ 
+        \bottomrule
+    \end{tabular}
+    \par 
+    \footnotesize{\textsuperscript{*}(For Softmax, RMSE and CS are reported against $\GDs_3$).}
+\end{table}
+
+The final-layer performance and alignment characteristics presented in Table~\ref{tab:perf_align_l3} -- which also includes Softmax performance as a reference baseline -- reveal that Transformers consistently achieve substantially lower IC-Loss compared to $\GDq_3$ across all $\ALU$ configurations. This suggests that, in the multi-layer setting, the Transformer implements an algorithm more sophisticated than standard GD. Nevertheless, the CS alignment remains high for most configurations -- except for $\ALU_{-0.9}^1$ and $\ALU_{-3}^1$ -- indicating that rather than learning an entirely distinct mechanism, the model may approximate an enhanced variant of gradient-based optimisation. This behaviour aligns with the GD++ hypothesis proposed in~\citep{vonOswald2023TransformersLearnInContext}. A more direct comparative analysis between the learned dynamics and such GD extensions is left for future work.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}{0.30\textwidth}
+    \includegraphics[width=\textwidth]{Plots/Q_0.pdf}
+    \caption{$Q_0$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.30\textwidth}
+    \includegraphics[width=\textwidth]{Plots/Q_1.pdf}
+    \caption{$Q_1$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.30\textwidth}
+    \includegraphics[width=\textwidth]{Plots/Q_2.pdf}
+    \caption{$Q_2$}
+  \end{subfigure}
+  \vskip\baselineskip
+  \begin{subfigure}{0.30\textwidth}
+    \includegraphics[width=\textwidth]{Plots/P_0.pdf}
+    \caption{$P_0$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.30\textwidth}
+    \includegraphics[width=\textwidth]{Plots/P_1.pdf}
+    \caption{$P_1$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}{0.30\textwidth}
+    \includegraphics[width=\textwidth]{Plots/P_2.pdf}
+    \caption{$P_2$}
+  \end{subfigure}
+  \caption{Visualisation of matrices $Q_\ell$, $P_\ell$ for a 3-layer $\ALU_3^1$-Transformer.}
+  \label{fig:heatmap-matrices}
+\end{figure}
+
+Finally, in Figure~\ref{fig:heatmap-matrices} we visually inspect whether the parameters of a trained 3-layer $\ALU_3^1$-Transformer retain the structural properties assumed in Section~\ref{sec:iterative_updates_alu}. Remarkably, all $Q_\ell$ (Figure \ref{fig:heatmap-matrices}a-c) exhibit the exact structural pattern predicted: $\Q_\ell\approx\lambda_\ell\cdot\diag(1,\ldots,1,0)$ for some $\lambda_\ell$. The $P_\ell$ (Figure \ref{fig:heatmap-matrices}d-f) remain highly sparse; however, $P_0$ and $P_1$ are diagonal (`almost' isotropic), indicating that the simplifying assumptions from Section~\ref{sec:iterative_updates_alu} break down in deeper models and again suggesting that deeper Transformers implement more sophisticated dynamics than standard GD. Notably, using $\gamma = [P_0]_{6,6} = -0.39$ yields a predicted scaling of $c/\gamma = 0.36$ in $Q_0$ by Theorem \ref{thm:main_minimiser_theorem}, which does not align with the observed value. This further implies that deeper Transformers learn more holistically, rather than via naïve layer-wise propagation.
+
+\chapter{Conclusion}
+\label{ch:conclusion}
+
+This dissertation confronted the challenge of elucidating ICL mechanisms within Transformers employing non-linear attention. We proposed and investigated a theoretical framework centred on the Asymmetric Linear Unit ($\ALUfam$) activation, extending the ICL-as-optimisation paradigm by positing that $\ALUfam$-Transformers learn to execute implicit, gradient-based optimisation on a dynamically reweighted objective.
+
+\section{Principal Findings and Significance}
+\label{sec:conclusion_summary_significance_contributions}
+
+Our research established several pivotal contributions to the understanding of non-linear ICL. We first demonstrated the \emph{expressive capacity} of multi-layer $\ALUab$-Transformers, showing that under specific sparse parameterisations, their forward pass can mechanically realise iterative GD) steps. Crucially, this emulated GD targets a \emph{query-adaptive Weighted Mean Squared Error} loss, where the $\ALUab$ parameters $(\alpha, \beta)$ directly govern the adaptive weighting of prompt examples. This finding links non-linear attention to established adaptive statistical methods like Weighted Least Squares, suggesting a capacity for more sophisticated, context-sensitive learning than implied by unweighted MSE objectives.
+
+Significantly, we then proved the \emph{learnability} of this mechanism. By characterising the population loss minimiser for a 1-layer $\ALUab$-Transformer under isotropic Gaussian data and a necessary score transformation matrix symmetry constraint, we established that optimal parameters configure the Transformer to implement precisely one step of this WMSE-GD. This result extends the ICL-as-GD correspondence to a notable class of non-linear activations and formally addresses an analytical subtlety in prior ReLU attention studies. Our justification for focusing on the $\ALUfam$ family, by demonstrating its algebraic properties are necessitated by the Stein's Lemma-based proof techniques, further solidifies this theoretical foundation. These assertions were empirically substantiated: trained 1-layer $\ALUab$-Transformers consistently converged to parameter structures and functional behaviours aligned with the predicted WMSE-GD mechanism. Multi-layer experiments, while indicating that the iterative GD interpretation beyond the first layer is conditional, suggested that $\ALUab$-Transformers can learn to approximate sophisticated learning dynamics that outperform standard GD, hinting at more complex emergent optimisation. This nuanced view of ICL contributes to the broader effort of demystifying Transformer behaviour, offering a concrete hypothesis for how they dynamically adjust internal learning strategies based on immediate context.
+
+\section{Limitations}
+\label{sec:conclusion_limitations_condensed}
+
+
+This research, while providing novel insights, is subject to several limitations that frame avenues for future inquiry.
+The rigorous proof of learnability via loss minimisation was confined to the 1-layer Transformer case and critically, required the score transformation matrix $Q$ to possess a symmetric principal block ($Q \in \Qds$); extending these theoretical guarantees to multi-layer architectures and more general $Q$ matrices remains a significant challenge.
+Furthermore, the interpretation of multi-layer dynamics as iterative GD on the WMSE relied on the Consistency Condition (Assumption~\ref{asm:consistency_condition}), whose empirical validity may vary, particularly for deeper models or highly even ALUs.
+Our theoretical analysis also predominantly assumed isotropic Gaussian data and a simplified attention-only architecture, omitting common components like MLP blocks or multi-head attention. The sparse parameterisation adopted for interpreting iterative multi-layer dynamics further represents a necessary simplification for analytical tractability.
+
+
+\section{Future Research Directions}
+\label{sec:conclusion_future_work_condensed_revised_concise}
+
+This work opens several exciting avenues for future research, aimed at broadening and deepening our understanding of ICL as adaptive optimisation.
+
+\begin{itemize}
+    \item \textbf{Multi-Layer Learnability:} Extend the rigorous 1-layer loss minimiser analysis to multi-layer $\ALUab$-Transformers, characterising how learned parameter sequences implement iterative optimisation and the role of the Consistency Condition.
+
+    \item \textbf{Minimiser for General $Q$:} Characterise the population loss minimiser for $Q$ without the symmetry constraint ($Q \notin \mathcal{Q}_{d \times d}^{\text{sym}}$), clarifying the generality of the isotropic $A$-block solution.
+
+    \item \textbf{General Data Covariance:} Investigate $\ALUab$-Transformer behaviour under non-isotropic data covariance ($\Sigma \neq I_d$), specifically whether they learn to incorporate $\Sigma$ into $A_{(\ell)}$ blocks to perform preconditioned GD on WMSE, analogous to linear attention's PGD on MSE \citep{Ahn2023aTransformersLearnImplement, Mahankali2024OneStepGradient}.
+
+    \item \textbf{The ALU-Minimiser Link:} Ascertain if the necessity for the $\ALUfam$ activation is uniquely tied to the $\ALUab$-Transformer minimiser or an artifact of the proof technique, exploring if similar minimisers exist for other activation classes.
+
+    \item \textbf{ALU Activations in Full Architectures:} Investigate the impact and potential of $\ALUfam$ activations within attention layers when integrated with MLP blocks in standard Transformer architectures, exploring if they can yield benefits or novel dynamics beyond those observed with ReLU in similar comprehensive settings \citep{Bai2023StatisticiansICL_b2e63e36}.
+
+    \item \textbf{Adaptive/Learned ALU Parameters:} Explore learning ALU parameters $(\alpha, \beta)$ per layer or dynamically, akin to PReLU \citep{He2015DelvingDeep}, for enhanced meta-optimisation.
+
+    \item \textbf{Generalisation to Other Tasks/Losses:} Extend this framework to other domains (e.g., classification) by identifying analogous implicit (potentially weighted) loss functions optimised by non-linear attention.
+
+    \item \textbf{Connection to Advanced Optimisers:} Formally link observed multi-layer ALU-Transformer dynamics, which surpassed standard multi-step $\GDq_L$, to advanced optimisation algorithms (e.g., GD++ \citep{vonOswald2023TransformersLearnInContext} for the WMSE objective) to better understand ICL efficiency.
+\end{itemize}
+
+\section{Concluding Remarks}
+\label{sec:conclusion_remarks_final_condensed}
+
+This dissertation has advanced the understanding of in-context learning by demonstrating that Transformers equipped with Asymmetric Linear Unit attention can learn to implement a principled form of GD on a query-adaptive WMSE loss, establishing a more robust connection between ICL in piecewise linear Transformers and GD based optimisation. This linkage to adaptive statistical methods enriches the ICL-as-optimisation paradigm, offering a novel mechanistic lens on the sophisticated learning capabilities of modern Transformers and paving the way for future explorations into more complex learned in-context algorithms.
+
+\vfill
+\begin{flushleft}
+\small Word count: 7,360
+\end{flushleft}
+
+
+
+\printbibliography[heading=bibintoc, title={Bibliography}]
+
+\end{document}
+

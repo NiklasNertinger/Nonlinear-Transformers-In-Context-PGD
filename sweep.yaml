@@ -1,0 +1,77 @@
+# sweep.yaml
+program: sweep_runner.py
+method: grid 
+metric:
+  # For a grid search, this mainly guides W&B UI. For optimization methods (bayes, hyperband),
+  # it's critical. Ensure the chosen metric is logged by all runs.
+  # Using final layer loss of L1 models as a placeholder for diverse functionality tests.
+  # For actual optimization, pick a metric consistently representing final performance.
+  name: "Performance/L1/In-Context-Loss-TF" 
+  goal: minimize
+
+parameters:
+  wandb_project_name:
+    value: "ALU_Transformer_ICL"
+
+  # Core Model Parameters
+  num_layers:
+    values: [3] # Test single and multi-layer
+  d_features:
+    values: [5, 20]
+  param_init_var:
+    value: 0.0001
+
+  # Activation Parameters
+  activation_choice:
+    values: ["alu"] # "softmax" can be added later
+  alu_alpha:
+    values: [1.0] # Only relevant if activation_choice is "alu"
+  alu_beta:
+    values: [0.5]  # Only relevant if activation_choice is "alu"
+
+  # Data Generation Parameters
+  N_tokens:
+    values: [20]
+  eigenvalues_list_config: 
+    # To use isotropic data, set to null or a list of ones of length d_features
+    # To use non-isotropic, provide a list of eigenvalues.
+    # The runner script will need to handle 'null' to mean isotropic.
+    # The list must match d_features. Example for d_features=5 below,
+    # if d_features=10, a list of 10 ones or 10 other eigenvalues would be needed.
+    # For sweeps, ensure combinations are valid or handle in runner.
+    value: null # Changed to ensure isotropic data (identity covariance)
+  diagonal_covariance: # True if Sigma should be U Lambda U^T with U=I
+    value: True # Default for non-isotropic with random U (irrelevant if eigenvalues_list_config is null)
+  noise_variance:
+    value: 0.0 # Default to no noise
+
+  # Training Parameters
+  num_steps:
+    value: 20000 # Shorter for initial sweep tests
+  batch_size_train:
+    value: 2048
+  learning_rate: # Adam learning rate
+    values: [0.001]
+  optimizer_type:
+    value: "adam"
+
+  # Validation & GD Baseline Parameters
+  metric_interval:
+    value: 200 # Log metrics less frequently for faster sweeps initially
+  batch_size_val:
+    values: [500]
+  # gd_baseline_param_source: # Removed as all 3 baselines are now computed
+  line_search_min: # For GD baseline eta if gd_baseline_param_source is "line_search"
+    value: 0.0
+  line_search_max:
+    value: 2.0
+  line_search_steps:
+    value: 10
+
+  # Experiment Management
+  seed:
+    values: [1] # List of seeds for multiple runs per config
+  force_rerun:
+    value: False # Rerun for testing
+  track_param_convergence_metrics:
+    value: True # Default to True for 1-layer ALU experiments 
